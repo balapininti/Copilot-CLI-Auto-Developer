@@ -67,7 +67,7 @@ export function applyDefaults(manifest) {
   m.observability = { ...m.observability };
   m.browser = { preferred: 'msedge', chromiumFallback: 'allowed-only-if-approved', allowedHosts: [], ...m.browser };
   m.branching = { featurePattern: 'feature/{storyId}-{slug}', protected: ['main', 'master', 'develop', 'release/*'], ...m.branching };
-  m.tests = { required: ['compile', 'unit'], timeoutMinutes: 30, tokenSkill: null, ...m.tests };
+  m.tests = { required: ['compile', 'unit'], timeoutMinutes: 30, authSkill: null, ...m.tests };
   m.guidelines = m.guidelines ?? [];
   // Saving without review is the default. Any other value that is present, including a
   // misspelt one, falls to the approval-gated mode.

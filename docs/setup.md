@@ -598,7 +598,7 @@ It goes into Windows Credential Manager under your user. When a server starts, t
 
 ```yaml
 tests:
-  tokenSkill: jwt-token        # the name of your skill
+  authSkill: jwt-token        # the name of your skill
 ```
 
 The skill must be where Copilot finds skills. The agent is told to use the token only against local servers and never to write it into a file, a commit or a report; that is an instruction, not something the framework can enforce, so have the skill issue tokens for a test user only.

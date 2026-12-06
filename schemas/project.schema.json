@@ -207,7 +207,7 @@
           "items": { "enum": ["compile", "static", "unit", "integration", "contract", "regression", "e2e"] }
         },
         "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 240 },
-        "tokenSkill": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "description": "The team's own skill that produces a token (a JWT, for instance) for calling the application in tests." }
+        "authSkill": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "description": "The team's own skill that produces a token (a JWT, for instance) for calling the application in tests." }
       }
     },
     "guidelines": { "$ref": "#/definitions/stringList" },

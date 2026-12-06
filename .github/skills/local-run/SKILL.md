@@ -42,7 +42,7 @@ Run `autodev <command>` as `node "$env:AUTODEV_HOME\scripts\autodev.mjs" <comman
 
 ## When a call needs a token
 
-If the running application wants a token (a JWT, for instance), `launch status` names the team's own skill for that in `skillForCalls` (set as `tests.tokenSkill` in `project.yaml`). Get the token with that skill, by its own instructions, for the test user and environment it is meant for.
+If the running application wants a token (a JWT, for instance), `launch status` names the team's own skill for that in `skillForCalls` (set as `tests.authSkill` in `project.yaml`). Get the token with that skill, by its own instructions, for the test user and environment it is meant for.
 
 - Use the token for calls to the servers you started, and for nothing else. Never for dev, val or production unless the user asked for exactly that.
 - Keep it out of everything that lasts: not in a file in a repository, a test fixture, a commit, a plan, a document, a skill, a learning or your report. Say "a token from the `<skill>` skill", never the token.
