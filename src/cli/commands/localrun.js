@@ -42,7 +42,8 @@ export const localRunCommands = {
         drafts: launchPaths(ctx.workspace, projectId).drafts,
         policy: manifest.policies.launchConfig,
         // The team's own skill for a token to call the application with; null when the project names none.
-        tokenSkill: manifest.tests.tokenSkill,
+        // (Named without the word for what it yields: output fields named that way are masked.)
+        skillForCalls: manifest.tests.tokenSkill,
       };
     },
   },

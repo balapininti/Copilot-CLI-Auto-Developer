@@ -181,7 +181,7 @@ describe('running the project locally', () => {
       return JSON.parse(out[0]);
     };
     const status = await run(['launch', 'status']);
-    assert.equal(status.data.tokenSkill, null);
+    assert.equal(status.data.skillForCalls, null);
     assert.equal(parseManifest('id: p\ntests:\n  tokenSkill: jwt-token\n').manifest.tests.tokenSkill, 'jwt-token');
     assert.deepEqual([status.data.repositories.map((/** @type {any} */ r) => r.configured), status.data.stored.ready, status.data.repositories[0].needsStored], [[true, true], true, ['ORDERS_DB_PASSWORD']]);
     assert.equal((await run(['launch', 'start'])).error.code, 'INVALID_ARGUMENT');
