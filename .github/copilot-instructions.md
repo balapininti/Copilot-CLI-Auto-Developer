@@ -19,6 +19,10 @@ Every command prints one JSON object:
 
 Branch on `error.code`, never on the wording of a message. Add `--dry-run` to any command to see what it would do without writing anywhere.
 
+## Before you read or change code
+
+Work from the latest code. For a story, `autodev repo prepare` fetches from the remote and creates the story's own new branch from the release branch; never reuse a branch from other work. For anything else, `autodev repo refresh` first. If a repository could not be brought up to date, say so in your report.
+
 ## Rules that are never broken
 
 1. **One project per session.** Work only on the project this session is bound to. If a command returns `PROJECT_SCOPE_VIOLATION`, stop; do not try another route.
