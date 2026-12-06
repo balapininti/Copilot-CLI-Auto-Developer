@@ -11,7 +11,7 @@ This project modernises code that lives on a mainframe. The old code is the spec
 
 Two things work together:
 
-- **The terminal skill** (named in `autodev legacy status`, usually `pcom`) drives the emulator and downloads a member as a text file. It is the team's own skill and it has its own instructions; follow them.
+- **The terminal skill** (named in `autodev legacy status`, usually `pcom-mainframe`) drives the emulator and downloads a member as a text file. It is the team's own skill and it has its own instructions; follow them.
 - **`autodev legacy`** keeps the local copy: it checks each downloaded file, records what the member refers to, and tells you which related members you do not have yet.
 
 ## Contract
@@ -31,11 +31,12 @@ Two things work together:
 
 1. **Check what is held first.** `autodev legacy list --filter <NAME>`. A member already held is not fetched again unless the user says it has changed.
 2. **Find the entry point.** The program, job or transaction the ticket names. If the ticket names none, ask the user which member holds the behaviour; do not search the mainframe for it.
-3. **Fetch it.** `autodev legacy inbox` gives the folder and the libraries. With the terminal skill, download the member as text to `<inbox>/<LIBRARY>/<MEMBER>`. If `canFetchDirectly` is true, `autodev legacy fetch` does both steps.
-4. **Import.** `autodev legacy import --story <S-…>`. Read `refused`: a file that is "not readable text" was transferred as binary; download it again as text.
-5. **Follow what it refers to.** `stillMissing` lists the copybooks, called programs, map sets and procedures the member names and you do not hold, with the libraries to look in. Fetch the ones the task needs and import again. Repeat until `autodev legacy related --name <MEMBER>` shows what you need as held.
-6. **Read it.** The files are under `projects/<id>/legacy/source/`. Read the program with its copybooks; a record layout is in the copybook, not in the program.
-7. **Say what you did not get.** In the plan and in your report, list the members in `missing` that you left out and why, and every entry in `unresolvedDynamicCalls`: a program name worked out at run time cannot be read from the source, so ask the user which programs it can be.
+3. **Check the terminal skill can do it.** A terminal skill that only replays workflows a person has reviewed needs an approved workflow that reads a source member out as text. If there is none, stop and tell the user: they teach and approve that workflow in the terminal skill, by its own procedure. Never improvise keystrokes, guess a transaction or screen, or page through a library to find things.
+4. **Fetch it.** `autodev legacy inbox` gives the folder and the libraries. With the terminal skill, download the member as text to `<inbox>/<LIBRARY>/<MEMBER>`. If `canFetchDirectly` is true, `autodev legacy fetch` does both steps.
+5. **Import.** `autodev legacy import --story <S-…>`. Read `refused`: a file that is "not readable text" was transferred as binary; download it again as text.
+6. **Follow what it refers to.** `stillMissing` lists the copybooks, called programs, map sets and procedures the member names and you do not hold, with the libraries to look in. Fetch the ones the task needs and import again. Repeat until `autodev legacy related --name <MEMBER>` shows what you need as held.
+7. **Read it.** The files are under `projects/<id>/legacy/source/`. Read the program with its copybooks; a record layout is in the copybook, not in the program.
+8. **Say what you did not get.** In the plan and in your report, list the members in `missing` that you left out and why, and every entry in `unresolvedDynamicCalls`: a program name worked out at run time cannot be read from the source, so ask the user which programs it can be.
 
 ## How far to follow
 
