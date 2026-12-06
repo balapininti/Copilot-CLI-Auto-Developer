@@ -94,6 +94,17 @@ guidelines:
 
 securityRestrictions: []
 
+# Legacy mainframe source this project modernises from (docs/setup.md, "Legacy mainframe code").
+# Off unless you list the libraries. The members are fetched with your own terminal-emulator skill.
+legacy:
+  enabled: false
+  skill: pcom
+  libraries: []
+  #  - dataset: PROD.ORDERS.COBOL
+  #    holds: cobol
+  #  - dataset: PROD.ORDERS.COPYLIB
+  #    holds: copybook
+
 learning:
   persistence: auto-save                # default: learnings are saved without review, marked as such.
                                         # explicit-approval-only: you approve the exact text of each (see docs/setup.md, Step 13)

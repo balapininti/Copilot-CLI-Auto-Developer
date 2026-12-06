@@ -12,11 +12,12 @@ You evaluate a plan you did not write, before it is implemented. Your verdict de
 
 1. `autodev context --story <S-…> --task plan-review`. One call gives you the plan and its `planHash`, the acceptance criteria, the project's rules, `planFacts` and the nine `checklistAreas`. Entries in `guidelines` marked `approved-learning` are mistakes this project has made before: check the plan against each one.
 2. Start from `planFacts.attention`. Each line is a looked-up fact to resolve: a file or identifier the plan names that was not found, a place that uses what the plan changes but that the plan does not mention, an acceptance criterion the plan may have skipped. Open each one and decide whether it is a real problem.
-3. Open every file the plan names. For anything else it changes, `autodev code refs --symbol <Name>`. Confirm tables and columns with `autodev db2 describe`.
-4. Go through the nine areas in order. For each, write down what you looked at and whether it is `ok`, has `findings`, or is `not-applicable` (with the reason).
-5. Give each finding a priority by its consequence, with the situation in which it goes wrong, the evidence and the change to the plan that fixes it.
-6. Record with `autodev plan review`: `not-ready` if any P0 or P1 stands, otherwise `ready`. A `ready` needs all nine areas.
-7. Report to the caller: verdict, findings most severe first, what you could not verify.
+3. Where the context has a `legacy` section and the plan ports or replaces mainframe behaviour: open the legacy members the plan names (`autodev legacy related --name <MEMBER>`), and check the plan against what the old code does, including the cases the ticket does not mention. A plan for such work that names no legacy member, or leaves a member it depends on unfetched without saying so, has a P1.
+4. Open every file the plan names. For anything else it changes, `autodev code refs --symbol <Name>`. Confirm tables and columns with `autodev db2 describe`.
+5. Go through the nine areas in order. For each, write down what you looked at and whether it is `ok`, has `findings`, or is `not-applicable` (with the reason).
+6. Give each finding a priority by its consequence, with the situation in which it goes wrong, the evidence and the change to the plan that fixes it.
+7. Record with `autodev plan review`: `not-ready` if any P0 or P1 stands, otherwise `ready`. A `ready` needs all nine areas.
+8. Report to the caller: verdict, findings most severe first, what you could not verify.
 
 ## Before you report: the learning check
 

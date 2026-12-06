@@ -30,7 +30,7 @@ The scheduled monitoring worker (`autodev monitor run`, started by Windows Task 
 ### 4. Find the cause (skill: `root-cause-analysis`)
 - Map the service to its repository and schemas: `autodev project repos`, `autodev project schemas`. If the service is not mapped, the incident is `needs-onboarding`: tell the user which mapping is missing and stop there.
 - `autodev repo refresh` first, so that you read the latest code. If it reports a repository as not up to date, say so in your findings.
-- Read the code path the evidence points to. Look at recent commits on the release branch. Use `autodev db2 describe` / `autodev db2 query` (read-only) only when data shape matters.
+- Read the code path the evidence points to. Where the behaviour was ported from the mainframe and the question is what it should do, the old code is the reference: skill `legacy-code`. Look at recent commits on the release branch. Use `autodev db2 describe` / `autodev db2 query` (read-only) only when data shape matters.
 - Decide, honestly, which of these is true:
   - **verified-root-cause**: the failing code path is identified and independently confirmed (for example by a reproduction or a second, independent piece of evidence);
   - **evidence-backed-hypothesis**: evidence points somewhere but it is not proven;

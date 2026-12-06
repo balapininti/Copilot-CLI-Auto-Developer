@@ -83,6 +83,8 @@ export function applyDefaults(manifest) {
     ...m.policies,
     productionChanges: 'prohibited',
   };
+  // Legacy mainframe source to modernise from. Off until a person lists the libraries.
+  m.legacy = { enabled: false, skill: 'pcom', fetchCommand: null, maxMembersPerDay: 200, ...m.legacy, libraries: m.legacy?.libraries ?? [] };
   const monitoring = m.monitoring ?? {};
   m.monitoring = {
     enabled: false,

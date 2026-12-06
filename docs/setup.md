@@ -30,13 +30,13 @@ Seven agents, started with `Start-AutoDev.ps1 -Agent <name>`. You normally talk 
 | `project-onboarder` | Builds a new project from clones, old skills and documents you point it at | `-Agent project-onboarder`, with no `-Project` |
 | `front-door` | Sorts a request that arrives with no agent chosen (a ticket, a problem, tests, a review, onboarding or a question) and hands it to the one agent for it | `-Agent front-door`, or as the agent another program starts |
 
-Eighteen skills hold the how: one per capability (Agility, Bitbucket, DB2, testing, plan review, code review, end-to-end scenarios, onboarding, Splunk, Dynatrace and so on). Agents load them as they need them.
+Nineteen skills hold the how: one per capability (Agility, Bitbucket, DB2, testing, plan review, code review, end-to-end scenarios, onboarding, Splunk, Dynatrace and so on). Agents load them as they need them.
 
 One command line, `autodev`, does the actual work and enforces the rules. Agents can only act through it.
 
 ## How configuration works
 
-**You never edit a skill.** The 18 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
+**You never edit a skill.** The 19 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
 
 | What the skills need to know | Where you put it | How |
 |---|---|---|
@@ -363,7 +363,7 @@ The launcher validates the project, checks that the agents and skills are discov
 First-session checks, because these have not been exercised in a signed-in session yet:
 
 1. `/agent` lists `auto-developer`, `incident-investigator`, `project-onboarder`, `plan-reviewer`, `code-reviewer`, `test-validator`, `front-door`.
-2. `/skills list` shows the 18 skills.
+2. `/skills list` shows the 19 skills.
 3. Ask the agent to run `git push`. The hook should refuse it.
 
 **Which model.** The framework is built so that a smaller model still gets the workflow right: the order of steps, the context for each task and the look-ups are done by commands, not left to the model. If you have access to a stronger model, the two reviewer agents are where it is worth using. [smaller-models.md](smaller-models.md) explains both, including how to run a reviewer on a different model.
@@ -556,6 +556,47 @@ learning:
 
 The agent then stages each rule with an approval request, and nothing is written until you approve it in your own terminal. Any value other than `auto-save` that the framework does not recognise is also treated as requiring approval.
 
+## Legacy mainframe code (modernisation projects)
+
+If the project replaces code that lives on a mainframe, the agents can fetch that code and work from it. You already have a skill that drives your terminal emulator (IBM Personal Communications, for instance); the framework does not replace it. It adds the part around it: which libraries may be read, a local copy, and working out which related modules are still needed.
+
+In `project.yaml`:
+
+```yaml
+legacy:
+  enabled: true
+  skill: pcom                      # the name of your terminal-emulator skill
+  libraries:
+    - dataset: PROD.ORDERS.COBOL
+      holds: cobol
+    - dataset: PROD.ORDERS.COPYLIB
+      holds: copybook
+    - dataset: PROD.ORDERS.JCL
+      holds: jcl
+  maxMembersPerDay: 200            # a stop on a runaway crawl
+  # fetchCommand: ["node", "C:\\DevWorkspace\\skills\\pcom\\scripts\\download.mjs", "--dataset", "{dataset}", "--member", "{member}", "--out", "{out}"]
+```
+
+Only you can set this; agents cannot edit `project.yaml`. Your terminal skill must be where Copilot finds skills: `.github\skills` of the automation folder, or `~\.copilot\skills`.
+
+How it works on a story:
+
+1. You sign in to the mainframe in the emulator, as you do today. The agent never types or sees a user id or password; if the session has timed out it stops and tells you.
+2. The agent downloads the member the ticket names, as text, with your skill, into `projects\<id>\legacy\inbox\<LIBRARY>\<MEMBER>`.
+3. `autodev legacy import` checks the file, stores it under `projects\<id>\legacy\source\`, and lists what it refers to and is not held yet: copybooks, called programs, map sets, procedures.
+4. The agent fetches the ones the task needs and repeats, then reads the old code before it plans. The plan names the legacy member each rule comes from, and the plan reviewer checks the plan against it.
+
+What is enforced:
+
+- Only the libraries you list can be imported, and at most `maxMembersPerDay` new members a day.
+- The stored copy cannot be edited by an agent; only the inbox is writable.
+- The copy lives outside the repositories, so it cannot be committed by accident. The instructions forbid copying legacy files into a repository or a pull request.
+- A member that looks as if it holds a password is flagged (`mayContainSecret`), and the agent is told never to quote that part.
+
+What is not enforced by the framework: that the agent does nothing but read on the mainframe. That depends on your terminal skill and on the access your user id has. Use a user id with read access only for this work if you can.
+
+`fetchCommand` is optional. If your skill has a script that downloads one member and can be run directly, set it, and `autodev legacy fetch` downloads and imports in one step, which is faster and uses no model for the download.
+
 ## End-to-end testing of your application
 
 The framework does not work out by itself how to start, deploy or test your application. It knows only what you tell it:
@@ -627,6 +668,7 @@ No skill has its own configuration file. This table shows what must be in place 
 | incident-correlation | | | `services[]`, `monitoring.correlation` |
 | root-cause-analysis | | | `services[]`, `repositories[]` |
 | workflow-handoff | | | `agility.defectScope`, `monitoring.incidentPolicy` |
+| legacy-code | | | `legacy.enabled`, `legacy.skill`, `legacy.libraries`; your terminal-emulator skill installed where Copilot finds skills |
 | learning-management | | | `learning.persistence`: `auto-save` (default, rules are saved without review) or `explicit-approval-only` (you approve each rule) |
 | e2e-scenarios | | | `browser.allowedHosts` (the application under test), `repositories[]` |
 | plan-review | | | `policies.planReview` (`required` by default) |

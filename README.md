@@ -24,7 +24,7 @@ Copilot supplies the reasoning. The framework supplies the rules, and enforces t
 | `project-onboarder` | Builds a new project from repository clones, older skills and documents you point it at; you approve the result |
 | `front-door` | Sorts a request that arrives with no agent chosen and hands it to the one agent that does that work. Does none of the work itself |
 
-**Eighteen skills**, one per capability: Agility, Bitbucket, DB2, Java/Spring, testing, plan review, code review, browser automation, end-to-end scenarios, Splunk, Dynatrace, incident correlation, root-cause analysis, handoff, authentication, project context, onboarding and learning. They are generic; everything specific to your team lives in the project folder.
+**Nineteen skills**, one per capability: Agility, Bitbucket, DB2, Java/Spring, testing, plan review, code review, browser automation, end-to-end scenarios, Splunk, Dynatrace, incident correlation, root-cause analysis, handoff, authentication, project context, onboarding and learning. They are generic; everything specific to your team lives in the project folder.
 
 **One command line, `autodev`**, which does the work and enforces the rules. Agents can act only through it.
 
@@ -188,7 +188,7 @@ node scripts\autodev.mjs help
 | Setup | `doctor`, `discovery verify/install/uninstall`, `onboard-project`, `onboard scan/propose/apply`, `demo e2e`, `mock serve` |
 | Project | `project list/show/validate/resolve/repos/schemas/guidelines`, `session status/select`, `service hosts` |
 | Access | `auth status/login`, `agility verify/boards/story/comment/status` |
-| Code | `repo status/refresh/prepare/diff/commit`, `java detect`, `db2 tables/describe/query`, `browser run` |
+| Code | `repo status/refresh/prepare/diff/commit`, `legacy status/list/inbox/import/related/fetch`, `java detect`, `db2 tables/describe/query`, `browser run` |
 | Guidance | `next` (the one next step), `context` (one trimmed bundle per task), `plan check` (looked-up facts about a plan), `code refs` (who uses an identifier) |
 | Quality | `plan submit/show/review`, `test run`, `review run/record`, `run show`, `pr create` |
 | End-to-end scenarios | `scenario import/run/propose/apply/list/show/affected` |

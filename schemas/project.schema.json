@@ -185,6 +185,46 @@
     },
     "guidelines": { "$ref": "#/definitions/stringList" },
     "securityRestrictions": { "$ref": "#/definitions/stringList" },
+    "legacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Legacy mainframe source this project is modernising from. The team's own terminal-emulator skill fetches members; autodev keeps the local copy.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "skill": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
+          "description": "The Copilot skill that drives the terminal emulator, for example pcom."
+        },
+        "libraries": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["dataset"],
+            "properties": {
+              "dataset": {
+                "type": "string",
+                "pattern": "^[A-Za-z#$@][A-Za-z0-9#$@-]{0,7}(\\.[A-Za-z#$@][A-Za-z0-9#$@-]{0,7}){0,21}$",
+                "description": "The partitioned dataset, for example PROD.ORDERS.COBOL."
+              },
+              "holds": {
+                "enum": ["cobol", "copybook", "jcl", "proc", "bms", "pli", "assembler", "rexx", "sql", "other"],
+                "description": "What kind of member the library holds. Leave out for a mixed library."
+              },
+              "description": { "type": "string" }
+            }
+          }
+        },
+        "fetchCommand": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "Optional. A program and its arguments that downloads one member, when the skill has a script that can be run directly. {dataset}, {member} and {out} are filled in."
+        },
+        "maxMembersPerDay": { "type": "integer", "minimum": 1, "maximum": 5000 }
+      }
+    },
     "learning": {
       "type": "object",
       "additionalProperties": false,

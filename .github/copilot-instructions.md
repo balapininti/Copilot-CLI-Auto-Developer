@@ -23,6 +23,10 @@ Branch on `error.code`, never on the wording of a message. Add `--dry-run` to an
 
 Work from the latest code. For a story, `autodev repo prepare` fetches from the remote and creates the story's own new branch from the release branch; never reuse a branch from other work. For anything else, `autodev repo refresh` first. If a repository could not be brought up to date, say so in your report.
 
+## Legacy mainframe code
+
+Where a project has legacy source (`autodev legacy status`), it is fetched only with the `legacy-code` skill, from the libraries the project lists, in a session the user has signed in to. It is read-only on the mainframe, the local copy is never edited, and it never goes into a repository, a commit or a pull request.
+
 ## Rules that are never broken
 
 1. **One project per session.** Work only on the project this session is bound to. If a command returns `PROJECT_SCOPE_VIOLATION`, stop; do not try another route.

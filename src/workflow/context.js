@@ -10,6 +10,7 @@
 
 import { AutoDevError, ErrorCodes } from '../core/errors.js';
 import { loadGuidelines } from '../core/project-context.js';
+import { membersNamedIn } from './legacy.js';
 
 /** What each task receives. `guidelines` is the task type understood by loadGuidelines. */
 const TASKS = Object.freeze({
@@ -145,6 +146,18 @@ export function buildContext(workspace, input) {
     guidelines.push({ path: file.path, kind: file.kind, content: clipped.text });
   }
 
+  // Legacy members the story or the plan names, so a modernisation task starts from the old code.
+  let legacy = null;
+  if (manifest.legacy?.enabled) {
+    const named = membersNamedIn(workspace, input.projectId, [run.story?.title, run.story?.description, run.story?.acceptanceCriteria, run.plan?.text].filter(Boolean).join(' '));
+    legacy = {
+      heldAndNamedHere: named,
+      how: named.length > 0
+        ? 'These legacy members are named by the story or the plan and are held locally. Read them, and run autodev legacy related --name <MEMBER> for what each leads to.'
+        : 'This project modernises legacy mainframe code. If this work replaces or changes behaviour that exists there, fetch the member first (skill: legacy-code).',
+    };
+  }
+
   const bundle = {
     task: input.task,
     storyId: run.storyId,
@@ -159,6 +172,7 @@ export function buildContext(workspace, input) {
     repositories,
     plan,
     ...(input.planFacts ? { planFacts: input.planFacts } : {}),
+    ...(legacy ? { legacy } : {}),
     guidelines,
     gaps: {
       storyNotRead: story === null,
