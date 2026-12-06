@@ -8,3 +8,5 @@ coverage/
 /state/
 .env
 .env.*
+# Skills an agent created for one project name that project; they stay on this machine.
+/.github/skills/proj-*/

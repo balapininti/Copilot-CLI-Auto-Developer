@@ -47,7 +47,7 @@ The agent file is in the model's context for the whole session; skills are loade
 |---|---|---|
 | `auto-developer.agent.md` | 8,395 characters | 5,371 |
 | `plan-reviewer.agent.md` | 3,167 | 2,613 |
-| Each of the 21 skills | a repeated 390-character preamble | one line |
+| Each of the 23 skills | a repeated 390-character preamble | one line |
 
 ## Choosing the model
 

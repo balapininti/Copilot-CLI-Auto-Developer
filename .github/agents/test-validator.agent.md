@@ -23,6 +23,10 @@ Commands are written `autodev <command>`; run them as `node "$env:AUTODEV_HOME\s
 5. For end-to-end checks, run the approved scenarios the change touches (`e2e-scenarios` skill: `autodev scenario affected`, then `autodev scenario run --name <name> --story <S-…>`) and use the `browser-playwright` skill for anything they do not cover. Keep the evidence paths. Report scenario results separately from the gate, and say which host and build they ran against.
 6. Report: per repository and stage, the status, test counts, duration, the specific failures (test name, assertion, file and line) and the evidence file path. Separate failures caused by the change from failures that also occur on the release branch, and say how you know.
 
+## Stages that need a running application
+
+For an `e2e` or `integration` stage that needs the application up, start it with the `local-run` skill, run the stage, and stop it. A server started before the last code change is running old code: stop and start it first. Report which repositories were running and from which code (`treeId`).
+
 ## Before you report: the learning check
 
 Every piece of work ends with this, whether or not a story is involved.

@@ -124,6 +124,10 @@ export function protectedPathReason(target, roots) {
       // The inbox is where a downloaded member is put; the store and its index are written by the CLI.
       return rest[0] === 'inbox' && rest.length > 1 ? null : 'Legacy source is reference material. Put a downloaded member in legacy/inbox/<LIBRARY>/ and run "autodev legacy import"; the stored copy is never edited.';
     }
+    if (area === 'launch' || area === 'skills') {
+      const what = area === 'launch' ? ['A launch configuration', 'autodev launch propose'] : ['A skill', 'autodev skill propose'];
+      return rest[0] === 'drafts' && rest.length > 1 ? null : `${what[0]} is written as a draft in ${area}/drafts/ and accepted with "${what[1]}".`;
+    }
     if (area === 'deployed') {
       return 'This folder holds the code as it is deployed, for reading. A fix is made on a story branch in the repository clone, never here.';
     }
