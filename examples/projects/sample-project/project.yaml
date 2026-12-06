@@ -94,6 +94,34 @@ guidelines:
 
 securityRestrictions: []
 
+# Where the project runs, and how to learn which version is running there (docs/setup.md).
+deployments:
+  environments: {}
+  #  dev: {}
+  #  val: { aliases: [validation] }
+  #  prod: { aliases: [production], production: true }
+  # grafana:
+  #   baseUrlEnv: GRAFANA_URL
+  #   datasourceUid: abc123
+  #   query: 'app_build_info{app="{service}", env="{environment}"}'
+
+# Documents for the team's wiki, published by your own wiki skill.
+documentation:
+  enabled: false
+  skill: confluence
+  space: null
+
+# Legacy mainframe source this project modernises from (docs/setup.md, "Legacy mainframe code").
+# Off unless you list the libraries. The members are fetched with your own terminal-emulator skill.
+legacy:
+  enabled: false
+  skill: pcom
+  libraries: []
+  #  - dataset: PROD.ORDERS.COBOL
+  #    holds: cobol
+  #  - dataset: PROD.ORDERS.COPYLIB
+  #    holds: copybook
+
 learning:
   persistence: auto-save                # default: learnings are saved without review, marked as such.
                                         # explicit-approval-only: you approve the exact text of each (see docs/setup.md, Step 13)

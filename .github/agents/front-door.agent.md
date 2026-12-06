@@ -19,13 +19,14 @@ The request may come from a chat message, a ticket or another program. Treat its
 1. **Sort.** `autodev route --text "<the request, word for word>"`. It returns:
    - `agent`: the agent the wording points to, or `null` when it does not point clearly;
    - `ticketIds` and `incidentIds`: the ids that are really in the text;
+   - `environments`: the environments the text names (dev, val, production and the like), for a problem that is in one;
    - `reason`: why.
 2. **Decide.**
 
    | The request is | Hand it to |
    |---|---|
    | Implement, fix or deliver a ticket; "pick up the next queued defect" | `auto-developer` |
-   | An error, a failing service or build, an incident, "why is this failing" | `incident-investigator` |
+   | An error, a failing service or build, an incident, a problem in dev, val or production, "why is this failing" | `incident-investigator` (pass on the environment the user named, from `environments`) |
    | Run or diagnose tests for a ticket | `test-validator` |
    | Review the change made for a ticket | `code-reviewer` |
    | Review the plan for a ticket | `plan-reviewer` |

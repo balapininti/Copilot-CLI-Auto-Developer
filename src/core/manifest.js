@@ -80,9 +80,21 @@ export function applyDefaults(manifest) {
     schemaChanges: 'approval-required',
     dbWrites: 'prohibited',
     planReview: 'required',
+    publishDocs: 'approval-required',
     ...m.policies,
     productionChanges: 'prohibited',
   };
+  // Where the project runs, and how to learn which version is running there.
+  m.deployments = {
+    refPatterns: ['v{version}', '{version}', 'release/{version}'],
+    ...m.deployments,
+    environments: m.deployments?.environments ?? {},
+    grafana: { baseUrlEnv: null, tokenSecret: null, datasourceUid: null, query: null, versionLabel: 'version', commitLabel: null, ...m.deployments?.grafana },
+  };
+  // Documents for the team's wiki, published by the team's own wiki skill.
+  m.documentation = { enabled: false, skill: 'confluence', space: null, parentPage: null, ...m.documentation };
+  // Legacy mainframe source to modernise from. Off until a person lists the libraries.
+  m.legacy = { enabled: false, skill: 'pcom', fetchCommand: null, maxMembersPerDay: 200, ...m.legacy, libraries: m.legacy?.libraries ?? [] };
   const monitoring = m.monitoring ?? {};
   m.monitoring = {
     enabled: false,

@@ -19,6 +19,8 @@ import { resolveProjectScope } from '../core/project-context.js';
 import { fail, ok } from '../core/result.js';
 import { resolveWorkspace } from '../core/workspace.js';
 import { integrationCommands } from './commands/integrations.js';
+import { deployedCommands } from './commands/deployed.js';
+import { legacyCommands } from './commands/legacy.js';
 import { monitoringCommands } from './commands/monitoring.js';
 import { projectCommands } from './commands/project.js';
 import { assistCommands } from './commands/assist.js';
@@ -68,6 +70,12 @@ const OPTIONS = {
   evidence: { type: 'string', multiple: true },
   'why-project': { type: 'string' },
   agent: { type: 'string' },
+  library: { type: 'string' },
+  environment: { type: 'string' },
+  version: { type: 'string' },
+  kind: { type: 'string' },
+  parent: { type: 'string' },
+  depth: { type: 'string' },
   'rule-id': { type: 'string', multiple: true },
   source: { type: 'string', multiple: true },
   incident: { type: 'string' },
@@ -124,7 +132,7 @@ const OPTIONS = {
  */
 
 /** @type {Record<string, Command>} */
-export const COMMANDS = { ...projectCommands, ...integrationCommands, ...monitoringCommands, ...scenarioCommands, ...assistCommands };
+export const COMMANDS = { ...projectCommands, ...integrationCommands, ...monitoringCommands, ...scenarioCommands, ...assistCommands, ...legacyCommands, ...deployedCommands };
 
 function helpText() {
   const names = Object.keys(COMMANDS).sort();

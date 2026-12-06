@@ -24,7 +24,7 @@ const RULES = [
   { agent: 'plan-reviewer', when: /\b(review|evaluate|check)\b[^.?!]{0,40}\bplan\b/i, needsTicket: true, because: 'It asks for a plan to be reviewed.' },
   { agent: 'code-reviewer', when: /\b(code[- ]review|review)\b[^.?!]{0,60}\b(change|diff|code|pull request|pr)\b|\bcode[- ]review\b/i, needsTicket: true, because: 'It asks for a change to be reviewed.' },
   { agent: 'test-validator', when: /\b(run|re-?run|diagnose|check)\b[^.?!]{0,40}\b(tests?|test suite|build)\b|\bwhy (is|are|did)\b[^.?!]{0,40}\btests?\b[^.?!]{0,20}\bfail/i, needsTicket: true, because: 'It asks for tests to be run or diagnosed.' },
-  { agent: 'incident-investigator', when: /\bINC-|exception\b|\b(fails?|failing|failed|failure|errors?|crash(es|ed|ing)?)\b|\b(incident|outage|stack ?trace|root cause|rca|splunk|dynatrace|alert|timeouts?|5\d\d errors?)\b|\b(investigate|debug|diagnose)\b|\bwhy (is|are|does|did)\b[^.?!]{0,60}\b(fail|failing|failed|slow|down|erroring|crash)/i, because: 'It describes a problem to investigate.' },
+  { agent: 'incident-investigator', when: /\bINC-|exception\b|\b(fails?|failing|failed|failure|errors?|crash(es|ed|ing)?)\b|\b(incident|outage|stack ?trace|root cause|rca|splunk|dynatrace|alert|timeouts?|5\d\d errors?)\b|\b(investigate|debug|diagnose)\b|\b(problems?|issues?|bugs?|defects?|broken|not working|down)\b[^.?!]{0,60}\b(prod|production|val|uat|qa|sit|dev|staging|region|environment)\b|\b(prod|production|val|uat|staging)\b[^.?!]{0,60}\b(problems?|issues?|bugs?|broken|not working|down)\b|\bwhy (is|are|does|did)\b[^.?!]{0,60}\b(fail|failing|failed|slow|down|erroring|crash)/i, because: 'It describes a problem to investigate.' },
   { agent: 'auto-developer', when: /\b(implement|develop|build|pick up|work on|start on|take|fix|deliver|code)\b|\bnext (queued )?(defect|story|ticket)\b/i, needsTicket: true, because: 'It asks for a ticket to be worked on.' },
 ];
 
@@ -37,12 +37,14 @@ export function routeRequest(text, options) {
   const incidentIds = [...new Set(request.match(INCIDENT) ?? [])];
   const ticketIds = [...new Set(request.match(TICKET) ?? [])].filter((id) => !id.startsWith('INC-'));
   const queued = /\bnext (queued )?(defect|story|ticket)\b/i.test(request);
+  // Environments the text names, as said. The deployed-version skill matches them to the project's own names.
+  const environments = [...new Set((request.match(/\b(prod|production|prd|val|validation|uat|qa|sit|staging|stage|dev|development)\b/gi) ?? []).map((name) => name.toLowerCase()))];
   for (const rule of RULES) {
     if (!rule.when.test(request) || !options.agents.includes(rule.agent)) continue;
     if (rule.needsTicket && ticketIds.length === 0 && !(rule.agent === 'auto-developer' && queued)) {
-      return { agent: null, wouldBe: rule.agent, ticketIds, incidentIds, reason: `${rule.because} It names no ticket, and that work needs one. Ask the user which ticket; do not supply one.` };
+      return { agent: null, wouldBe: rule.agent, ticketIds, incidentIds, environments, reason: `${rule.because} It names no ticket, and that work needs one. Ask the user which ticket; do not supply one.` };
     }
-    return { agent: rule.agent, ticketIds, incidentIds, reason: rule.because };
+    return { agent: rule.agent, ticketIds, incidentIds, environments, reason: rule.because };
   }
-  return { agent: null, ticketIds, incidentIds, reason: 'The wording does not point clearly to one agent. If it is a question about the project, answer it read-only; otherwise ask the user what they want done.' };
+  return { agent: null, ticketIds, incidentIds, environments, reason: 'The wording does not point clearly to one agent. If it is a question about the project, answer it read-only; otherwise ask the user what they want done.' };
 }

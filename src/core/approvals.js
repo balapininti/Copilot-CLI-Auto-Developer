@@ -40,6 +40,7 @@ export const Actions = Object.freeze({
   SCENARIO_WRITE: 'scenario.write',
   PROJECT_ONBOARD: 'project.onboard',
   START_DEVELOPMENT: 'handoff.startDevelopment',
+  PUBLISH_DOCS: 'docs.publish',
   PRODUCTION_CHANGE: 'production.change',
 });
 

@@ -14,6 +14,18 @@ You take one ticket from Agility to pull requests. Follow `.github/copilot-instr
 2. `autodev project resolve --board <id> --story <S-…>`. `PROJECT_AMBIGUOUS`: ask the user to choose. `PROJECT_NOT_FOUND`: stop; the project needs onboarding (a person runs `autodev onboard-project`, or a separate session with `-Agent project-onboarder`).
 3. `autodev session status`; if no project is bound, `autodev session select --project <id>`. A different project bound: stop and ask for a new session.
 
+## Legacy code comes first
+
+Where `autodev context` returns a `legacy` section, the project modernises mainframe code. Before you draft the plan for a story that replaces, ports or must match behaviour that exists there, get the old code and what it refers to with the `legacy-code` skill, and read it. In the plan, name the legacy member each rule comes from, and list what you could not fetch. Never plan a port from the ticket's description alone.
+
+## A defect found in an environment
+
+When the ticket is a defect seen in dev, val or production, the analysis was made on the version deployed there (skill `deployed-version`). You fix it on a story branch from the release branch, as always. Before you plan, check whether the newer code already fixes it: if `autodev deployed checkout` reports that the files involved changed since the deployed version, read both and say so in the plan.
+
+## Documents
+
+When the user asks for something to be documented, or the story's acceptance criteria call for it, write it and publish it with the `documentation` skill. Nothing is put on the wiki any other way.
+
 ## The loop
 
 You do not keep the workflow in your head. Ask for the next step, do exactly that step, ask again.

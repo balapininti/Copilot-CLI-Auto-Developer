@@ -216,12 +216,12 @@ export function findService(manifest, serviceName) {
 
 /** Which guideline files, knowledge areas and agents' learnings each task type needs. */
 const TASK_CONTEXT = Object.freeze({
-  implement: { guidelines: ['architecture', 'coding-standards', 'development-workflow', 'testing-standards'], skills: ['java-spring', 'bitbucket', 'db2', 'testing', 'plan-review'], agents: ['auto-developer'] },
+  implement: { guidelines: ['architecture', 'coding-standards', 'development-workflow', 'testing-standards'], skills: ['java-spring', 'bitbucket', 'db2', 'testing', 'plan-review', 'legacy-code'], agents: ['auto-developer'] },
   test: { guidelines: ['testing-standards', 'development-workflow'], skills: ['testing', 'browser-playwright', 'e2e-scenarios'], agents: ['test-validator', 'auto-developer'] },
-  review: { guidelines: ['coding-standards', 'architecture', 'testing-standards'], skills: ['code-review', 'java-spring', 'testing', 'db2'], agents: ['code-reviewer'] },
-  investigate: { guidelines: ['architecture'], skills: ['splunk', 'dynatrace', 'incident-correlation', 'root-cause-analysis', 'db2', 'workflow-handoff', 'authentication'], agents: ['incident-investigator'] },
+  review: { guidelines: ['coding-standards', 'architecture', 'testing-standards'], skills: ['code-review', 'java-spring', 'testing', 'db2', 'legacy-code'], agents: ['code-reviewer'] },
+  investigate: { guidelines: ['architecture'], skills: ['splunk', 'dynatrace', 'incident-correlation', 'root-cause-analysis', 'db2', 'workflow-handoff', 'authentication', 'legacy-code'], agents: ['incident-investigator'] },
   database: { guidelines: ['architecture', 'coding-standards'], skills: ['db2'], agents: ['auto-developer'] },
-  plan: { guidelines: ['architecture', 'development-workflow'], skills: ['project-context', 'agility', 'bitbucket', 'workflow-handoff', 'authentication', 'plan-review', 'db2', 'testing', 'code-review'], agents: ['auto-developer', 'plan-reviewer'] },
+  plan: { guidelines: ['architecture', 'development-workflow'], skills: ['project-context', 'agility', 'bitbucket', 'workflow-handoff', 'authentication', 'plan-review', 'db2', 'testing', 'code-review', 'legacy-code'], agents: ['auto-developer', 'plan-reviewer'] },
 });
 
 export const TASK_TYPES = Object.freeze(Object.keys(TASK_CONTEXT));
