@@ -41,6 +41,8 @@ export const localRunCommands = {
         running: await runningServers(ctx.workspace, projectId),
         drafts: launchPaths(ctx.workspace, projectId).drafts,
         policy: manifest.policies.launchConfig,
+        // The team's own skill for a token to call the application with; null when the project names none.
+        tokenSkill: manifest.tests.tokenSkill,
       };
     },
   },

@@ -594,6 +594,15 @@ repositories:
 
 It goes into Windows Credential Manager under your user. When a server starts, the value is put in that one process's environment and nowhere else: not in a file, not in the state folder, not in a prompt, and it is masked in any log line the agent is shown. The agent only ever learns whether a name is stored (`autodev launch secrets`). Do not paste a value into a chat with the agent; if you do, treat it as exposed and change it.
 
+**Tokens for calling the application.** If your team has a skill that produces a token for tests (a JWT, for instance), name it and the agent uses it for calls to the servers it started:
+
+```yaml
+tests:
+  tokenSkill: jwt-token        # the name of your skill
+```
+
+The skill must be where Copilot finds skills. The agent is told to use the token only against local servers and never to write it into a file, a commit or a report; that is an instruction, not something the framework can enforce, so have the skill issue tokens for a test user only.
+
 **Letting the agent work it out.** If a repository has no `launch`, the agent reads its README, build file, run configurations and the configuration repository, writes a draft and proposes it. What it may propose is limited: a known build or runtime program by name (Maven, Gradle, Java, npm, Node, .NET, Python and a few more), local addresses only, no private values, and no variables that change what the runtime loads. `policies.launchConfig` decides whether you approve each proposal (`approval-required`, the default) or not (`allowed`). Anything outside those limits, such as pointing a local server at a shared dev database, is for you to write in `project.yaml`.
 
 Use a local or dev database account for this, never a production one. The framework cannot tell which database a password belongs to.
