@@ -66,6 +66,7 @@ const OPTIONS = {
   skill: { type: 'string' },
   rule: { type: 'string' },
   evidence: { type: 'string', multiple: true },
+  'why-project': { type: 'string' },
   source: { type: 'string', multiple: true },
   incident: { type: 'string' },
   classification: { type: 'string' },

@@ -126,7 +126,7 @@ describe('learning signals', () => {
     assert.equal(loadRun(ws.workspace, P, 'S-01001').learningCheck.signals, 1);
     const key = suggested.data.signals[0].key;
 
-    const proposed = await run(['learn', 'propose', '--skill', 'plan-review', '--rule', 'When a plan changes APP.DISCOUNT, always list the invoice batch job as a consumer.', '--evidence', 'Plan for S-01001 was sent back for it.', '--source', 'S-01001', '--signal', key]);
+    const proposed = await run(['learn', 'propose', '--scope', 'project', '--why-project', 'The invoice batch job reads this project\'s discount table.', '--skill', 'plan-review', '--rule', 'When a plan changes APP.DISCOUNT, always list the invoice batch job as a consumer.', '--evidence', 'Plan for S-01001 was sent back for it.', '--source', 'S-01001', '--signal', key]);
     assert.equal(proposed.ok, true, JSON.stringify(proposed));
     assert.equal(proposed.data.status, 'pending');
     const again = await run(['learn', 'suggest', '--story', 'S-01001']);

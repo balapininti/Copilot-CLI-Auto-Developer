@@ -23,6 +23,7 @@ export const AUTOMATION_ROOT = path.resolve(path.dirname(fileURLToPath(import.me
  * @property {string} automationRoot
  * @property {string} projectsDir
  * @property {string} stateDir
+ * @property {string} skillsDir the shared skills; skill-scoped learnings are written here
  */
 
 /**
@@ -37,6 +38,7 @@ export function resolveWorkspace(options = {}) {
     automationRoot: AUTOMATION_ROOT,
     projectsDir: path.join(root, 'projects'),
     stateDir: path.join(root, 'state'),
+    skillsDir: path.join(AUTOMATION_ROOT, '.github', 'skills'),
   };
 }
 

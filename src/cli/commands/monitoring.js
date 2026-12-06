@@ -25,6 +25,7 @@ import { createLiveSources } from '../../monitoring/sources.js';
 import { runMany, runOnce, verifyResolution } from '../../monitoring/worker.js';
 import { runDemo } from '../../workflow/demo.js';
 import { applyLearning, KNOWLEDGE_AREAS, listAutoSaved, listProposals, proposeLearning, removeLearning, verifyKnowledge } from '../../workflow/learning.js';
+import { assertScope, proposeSkillLearning, removeSkillLearning, SCOPES, verifySkillLearnings } from '../../workflow/skill-learning.js';
 import { findSignals, markSignal, recordLearningCheck } from '../../workflow/learning-signals.js';
 
 /**
@@ -316,15 +317,17 @@ export const monitoringCommands = {
   },
 
   'learn propose': {
-    summary: 'Propose a learning. Stages the exact text and an approval request; writes nothing to knowledge.',
-    usage: `learn propose --skill <${KNOWLEDGE_AREAS.join('|')}> --rule "When X, always/never Y" --evidence "..." --source "S-01234" [--signal <key from learn suggest>]`,
+    summary: 'Propose a learning for this project or for a skill. Stages the exact text and an approval request; writes nothing until approved (or saves at once where the project has opted in).',
+    usage: `learn propose --scope <${SCOPES.join('|')}> --skill <${KNOWLEDGE_AREAS.join('|')}> --rule "When X, always/never Y" --evidence "..." --source "S-01234" [--why-project "..."] [--signal <key from learn suggest>]`,
     run: async (ctx) => {
       const { projectId, manifest } = ctx.project();
-      if (ctx.dryRun) return { dryRun: true, wouldPropose: { skill: ctx.need('skill'), rule: ctx.need('rule') }, wouldSaveWithoutReview: manifest.learning?.persistence === 'auto-save' };
-      const proposal = await proposeLearning(ctx.workspace, {
-        projectId, skill: ctx.need('skill'), rule: ctx.need('rule'), evidence: (ctx.flags.evidence ?? []).join('; '), source: ctx.need('source'),
-        autoSave: manifest.learning?.persistence === 'auto-save',
-      });
+      const scope = ctx.need('scope');
+      const autoSave = manifest.learning?.persistence === 'auto-save';
+      // Wrong-scope learnings are refused here, before anything is staged or written.
+      assertScope({ scope, rule: ctx.need('rule'), manifest, whyProject: ctx.flags['why-project'] ? String(ctx.flags['why-project']) : null });
+      if (ctx.dryRun) return { dryRun: true, wouldPropose: { scope, skill: ctx.need('skill'), rule: ctx.need('rule') }, wouldSaveWithoutReview: autoSave };
+      const input = { projectId, skill: ctx.need('skill'), rule: ctx.need('rule'), evidence: (ctx.flags.evidence ?? []).join('; '), source: ctx.need('source'), autoSave };
+      const proposal = scope === 'skill' ? await proposeSkillLearning(ctx.workspace, input) : { scope, ...(await proposeLearning(ctx.workspace, input)) };
       // The signal that prompted this rule is not raised again.
       if (ctx.flags.signal) markSignal(ctx.workspace, projectId, String(ctx.flags.signal), 'proposed', proposal.approvalId ?? 'saved without review');
       return proposal;
@@ -362,17 +365,22 @@ export const monitoringCommands = {
   },
   'learn remove': {
     summary: 'FOR A PERSON: remove one learning from the project knowledge, for example a wrong rule that was saved automatically.',
-    usage: 'learn remove --skill <area> --match "<distinctive part of the rule>"',
+    usage: 'learn remove [--scope skill] --skill <area> --match "<distinctive part of the rule>"',
     run: (ctx) => {
       if (ctx.env.AUTODEV_SESSION_ID || ctx.env.AUTODEV_PROJECT) {
         throw new AutoDevError(ErrorCodes.POLICY_PROHIBITED, 'Learnings are removed by a person, in a terminal that was not started by the launcher. An agent that thinks a rule is wrong tells the user.');
       }
-      return removeLearning(ctx.workspace, { projectId: ctx.project().projectId, skill: ctx.need('skill'), match: ctx.need('match'), removedBy: os.userInfo().username, dryRun: ctx.dryRun });
+      const input = { projectId: ctx.project().projectId, skill: ctx.need('skill'), match: ctx.need('match'), removedBy: os.userInfo().username, dryRun: ctx.dryRun };
+      return ctx.flags.scope === 'skill' ? removeSkillLearning(ctx.workspace, input) : removeLearning(ctx.workspace, input);
     },
   },
   'learn verify': {
-    summary: 'Check that every knowledge file is exactly what was approved.',
-    run: (ctx) => verifyKnowledge(ctx.workspace, ctx.project().projectId),
+    summary: 'Check that every knowledge file and every skill\'s learnings are exactly what was recorded.',
+    run: (ctx) => {
+      const project = verifyKnowledge(ctx.workspace, ctx.project().projectId);
+      const skills = verifySkillLearnings(ctx.workspace);
+      return { ...project, valid: project.valid && skills.valid, skills };
+    },
   },
 
   'mock serve': {

@@ -13,6 +13,7 @@ import path from 'node:path';
 
 import { AutoDevError, ErrorCodes } from './errors.js';
 import { isApprovedContent } from './knowledge-integrity.js';
+import { readSkillLearnings } from '../workflow/skill-learning.js';
 import { isMissing, loadManifest } from './manifest.js';
 import { atomicWriteJson, readJson, resolveInside, safeId } from './state-store.js';
 import { projectDir } from './workspace.js';
@@ -280,6 +281,10 @@ export function loadGuidelines(workspace, projectId, taskType) {
   for (const skill of context.skills) {
     const relative = path.join('knowledge', skill, 'approved.md');
     if (fs.existsSync(resolveInside(dir, relative))) load(relative, 'approved-learning');
+    // What the skill itself has learned, in any project. Same rule: unrecorded content is never fed to an agent.
+    const shared = readSkillLearnings(workspace, skill);
+    if (shared.state === 'ok') files.push({ path: shared.path, kind: 'skill-learning', content: shared.content.slice(0, MAX_CONTEXT_FILE_BYTES), truncated: shared.content.length > MAX_CONTEXT_FILE_BYTES });
+    if (shared.state === 'rejected') rejected.push({ path: shared.path, reason: 'Content does not match what was recorded. Run: autodev learn verify' });
   }
   return { projectId, taskType, files, missing, rejected };
 }
