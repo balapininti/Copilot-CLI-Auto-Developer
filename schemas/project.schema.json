@@ -210,6 +210,15 @@
         "authSkill": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "description": "The team's own skill that produces a token (a JWT, for instance) for calling the application in tests." }
       }
     },
+    "planning": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How a plan is evaluated before any code is written.",
+      "properties": {
+        "readyPasses": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Independent sign-offs in a row the same plan text needs before work may start. Default 2: a second reading regularly finds what the first missed." },
+        "maxRounds": { "type": "integer", "minimum": 3, "maximum": 12, "description": "Evaluations after which a plan that is still not ready goes to a person. Default 6." }
+      }
+    },
     "guidelines": { "$ref": "#/definitions/stringList" },
     "securityRestrictions": { "$ref": "#/definitions/stringList" },
     "deployments": {

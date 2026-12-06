@@ -31,7 +31,8 @@ Copilot supplies the reasoning. The framework supplies the rules, and enforces t
 ### How a story goes
 
 ```
-read the story -> prepare repositories -> write the plan -> plan-reviewer evaluates it (P0 to P4)
+read the story -> prepare repositories -> write the plan -> plan-reviewer evaluates it (P0 to P4),
+   again after each revision, and once more after a sign-off
    -> you confirm the plan -> implement -> tests and end-to-end scenarios -> automated review
    -> code-reviewer -> commit -> you approve the pull request -> learning check -> report
 ```
@@ -40,7 +41,7 @@ The agent does not keep this order in its head. Before each step it runs `autode
 
 ### Beyond the two workflows
 
-- **Plan evaluation before code** ([docs/plan-review.md](docs/plan-review.md)). The plan is checked against the ticket and the real code in nine areas, including missing edge cases and who else uses what changes. Nothing is committed until the plan is recorded as ready.
+- **Plan evaluation before code** ([docs/plan-review.md](docs/plan-review.md)). The plan is checked against the ticket and the real code in nine areas, including missing edge cases and who else uses what changes. The evaluation is repeated after every revision, and once more after a sign-off, because a second reading finds what the first missed. Nothing is committed until the same plan has been signed off twice in a row (`planning.readyPasses`).
 - **Baseline end-to-end scenarios from a recording** ([docs/e2e-scenarios.md](docs/e2e-scenarios.md)). Run one journey in your browser and export a HAR; the framework keeps a sanitized outline, the agent works out the screens and selectors from the code, and you approve the scenario. Later stories re-run the scenarios they touch.
 - **Onboarding from what you already have** ([docs/onboarding.md](docs/onboarding.md)). Point the onboarding agent at existing clones, an older skill or a runbook; it shows each fact with its source and proposes the project for your approval.
 - **Learning on every story** ([docs/setup.md](docs/setup.md#step-13-let-it-learn)). Each story ends with a search of the recorded history for mistakes worth turning into a rule. Rules are saved without review by default and marked as such; a project can require your approval for each one.

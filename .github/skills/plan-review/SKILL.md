@@ -7,7 +7,9 @@ description: "Evaluates an implementation plan before any code is written: check
 
 Run `autodev <command>` as `node "$env:AUTODEV_HOME\scripts\autodev.mjs" <command>`; each prints one JSON envelope (`ok`, then `data` or `error.code`).
 
-A plan is evaluated by someone who did not write it, before the first line of code. The verdict is tied to the exact plan text: change the plan and it needs evaluating again. Unless the project sets `policies.planReview: advisory`, nothing can be committed and no pull request opened for a story whose current plan is not recorded as ready.
+A plan is evaluated by someone who did not write it, before the first line of code. The verdict is tied to the exact plan text: change the plan and it needs evaluating again.
+
+Evaluation is repeated, because one reading does not find everything. A plan is ready only when `planning.readyPasses` evaluations in a row (two unless the project says otherwise) have signed off the same text. A finding that sends the plan back, or any edit to the plan, starts the count again. Each evaluation is a new run of the plan-reviewer agent, never a continuation of the last one. Unless the project sets `policies.planReview: advisory`, nothing can be committed and no pull request opened for a story whose current plan is not recorded as ready.
 
 ## Contract
 
@@ -73,11 +75,17 @@ This is the instruction you work to.
 >
 > **Verdict.** `not-ready` if any P0 or P1 stands. Otherwise `ready`. A sign-off is a claim that you checked: state what you verified and what you could not. If you found nothing, say what you examined so that "no findings" means something.
 >
+> **When this is not the first evaluation,** `plan.evaluation` in the context says which kind it is and lists the earlier findings.
+>
+> - *After a revision:* first confirm that each earlier P0, P1 and P2 is resolved in the plan itself, and not reworded, moved to "assumptions" or deleted. Then look at what the revision changed: a fix regularly breaks something next to it. Then evaluate the whole plan again.
+> - *Confirming a sign-off:* the plan has passed once. Evaluate it from the start as if it had not. Open the code yourself, and put most of your effort where the earlier findings did not go: the areas marked `ok` quickly, the callers nobody listed, the failure half-way through. Finding nothing new is a valid result only after you have looked somewhere new, and your `looked` notes must say where.
+> - An earlier finding you think was wrong is not yours to drop silently either: say so, with evidence.
+>
 > **Do not:** pad the list to look thorough; restate the plan; raise problems the plan already handles; propose a different design because you would have chosen it; soften a real problem into a suggestion; or sign off because the plan reads well.
 
 ### Procedure
 
-1. `autodev context --story <S-…> --task plan-review`. It returns the plan and `planHash`, the acceptance criteria, the project's rules, `planFacts` and `checklistAreas`.
+1. `autodev context --story <S-…> --task plan-review`. It returns the plan and `planHash`, the acceptance criteria, the project's rules, `planFacts`, `checklistAreas` and `plan.evaluation` (the round, how many sign-offs the plan has and needs, and the findings of earlier rounds).
 2. Resolve every line of `planFacts.attention`. These are looked-up facts, not verdicts: a file or identifier that was not found, a use of something the plan changes that the plan does not mention, a criterion that shares few words with the plan. Open each and decide.
 3. Read the code the plan touches and its callers (`autodev code refs --symbol <Name>`). Use `autodev db2 describe` for any table or column.
 4. Evaluate the nine areas. Write the review file in a temp folder: one entry per area, then the findings.
@@ -119,8 +127,9 @@ This is the instruction you work to.
 
 ## After the evaluation (author)
 
-- **Not ready:** revise the plan to resolve every P0 and P1, `plan submit` again, and return it for evaluation. If you believe a finding is wrong, say why with evidence; do not drop it silently and do not argue the reviewer down. After three rounds without a ready verdict, stop and take the disagreement to the user.
-- **Ready:** show the user the plan together with the P2 findings and what the reviewer could not verify, and wait for them to confirm before implementing. Address P2 findings in the plan or have the user accept them. P3 and P4 are yours to take or leave.
+- **Not ready:** revise the plan to resolve every P0 and P1, `plan submit` again, and return it for evaluation. If you believe a finding is wrong, say why with evidence; do not drop it silently and do not argue the reviewer down. After `planning.maxRounds` evaluations (six by default) without a ready plan, stop and take the disagreement to the user.
+- **Signed off, but `readiness` still names the plan-review gate:** the plan needs a confirming evaluation. Start the plan-reviewer agent again, as a new run, on the same plan. If the sign-off came with P2 findings, resolve them in the plan first: an edit starts the count again, so do it before the confirming evaluation and not after.
+- **Ready (every required sign-off recorded):** show the user the plan together with the P2 findings and what the reviewer could not verify, and wait for them to confirm before implementing. Address P2 findings in the plan or have the user accept them. P3 and P4 are yours to take or leave.
 - **During implementation:** if the work has to depart from the plan (a new file, a different approach, a case nobody foresaw), update the plan and have it evaluated again. A plan that no longer describes the change is not a sign-off for it.
 
 ## Errors
@@ -129,7 +138,8 @@ This is the instruction you work to.
 - `INVALID_ARGUMENT` with `details.problems`: the checklist is incomplete; each line names the area and what is missing.
 - `CONFLICT`: the plan changed since you read it. Read it again and evaluate the current one.
 - `POLICY_PROHIBITED`: the author tried to record its own evaluation.
-- `GATE_FAILED` on `repo commit` or `pr create` with `gate: plan-review`: the current plan is missing, not evaluated, changed since evaluation, or not ready.
+- `INVALID_ARGUMENT` saying the evaluation is a copy: a confirming sign-off repeated the previous checklist word for word. Read the plan and the code again and record what you looked at this time.
+- `GATE_FAILED` on `repo commit` or `pr create` with `gate: plan-review`: the current plan is missing, not evaluated, changed since evaluation, not ready, or has fewer sign-offs than the project requires.
 
 ## Rules
 

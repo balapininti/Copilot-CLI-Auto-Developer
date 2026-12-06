@@ -82,6 +82,10 @@ tech:
   springBoot: null
   ui: null
 
+planning:
+  readyPasses: 2                        # sign-offs in a row the same plan needs before code is written; 1 turns the second evaluation off
+  maxRounds: 6                          # evaluations after which a plan that is still not ready goes to a person
+
 tests:
   required: [compile, unit]
   timeoutMinutes: 30

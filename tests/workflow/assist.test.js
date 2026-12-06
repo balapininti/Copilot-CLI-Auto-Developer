@@ -64,7 +64,7 @@ describe('next step', () => {
   });
 
   test('stops for a person when it should', () => {
-    const disagreement = nextStep(facts({ plan: { exists: true, evaluated: true, stale: false, verdict: 'not-ready', rounds: 3, blocking: ['P0: Drops a column'], shouldFix: [] } }));
+    const disagreement = nextStep(facts({ plan: { exists: true, evaluated: true, stale: false, verdict: 'not-ready', rounds: 6, blocking: ['P0: Drops a column'], shouldFix: [] } }));
     assert.equal(disagreement.step, 'plan-disagreement');
     assert.equal(disagreement.actor, 'user');
     assert.deepEqual(disagreement.details, ['P0: Drops a column']);
@@ -311,6 +311,20 @@ The rate is fixed. None open.
     const areas = Object.fromEntries(Object.keys(PLAN_AREAS).map((name) => [name, { status: name === 'tests' ? 'findings' : 'ok', looked: 'Read PricingService and the three files that use it.' }]));
     await reviewPlan(ws.workspace, {
       projectId: 'orders', storyId: S, planHash: plan.planHash, verdict: 'ready', reviewer: 'plan-reviewer', areas,
+      findings: [{ priority: 'P2', area: 'tests', title: 'No test for a guest order', detail: 'The plan lists the guest case but plans no test for it.' }, { priority: 'P4', title: 'Name the constant', detail: 'A named constant reads better than a literal.' }],
+    });
+    const confirm = (await run(['next', '--story', S])).envelope.data.next;
+    assert.equal(confirm.step, 'confirm-plan');
+    assert.equal(confirm.actor, 'plan-reviewer');
+    const again = (await run(['context', '--story', S, '--task', 'plan-review'])).envelope.data.plan.evaluation;
+    assert.equal(again.kind, 'confirming');
+    assert.equal(again.round, 2);
+    assert.equal(again.signOffsSoFar, 1);
+    assert.equal(again.signOffsNeeded, 2);
+    assert.deepEqual(again.earlier[0].findings, ['P2 [tests] No test for a guest order']);
+    await reviewPlan(ws.workspace, {
+      projectId: 'orders', storyId: S, planHash: plan.planHash, verdict: 'ready', reviewer: 'plan-reviewer',
+      areas: { ...areas, security: { status: 'ok', looked: 'Second reading: no new input, endpoint or logged value.' } },
       findings: [{ priority: 'P2', area: 'tests', title: 'No test for a guest order', detail: 'The plan lists the guest case but plans no test for it.' }, { priority: 'P4', title: 'Name the constant', detail: 'A named constant reads better than a literal.' }],
     });
     const implement = (await run(['next', '--story', S])).envelope.data.next;

@@ -39,7 +39,7 @@ import { getIncident, listIncidents, readCheckpoint, saveIncident } from '../mon
 import { createLiveSources } from '../monitoring/sources.js';
 import { runOnce } from '../monitoring/worker.js';
 import { applyLearning, proposeLearning, verifyKnowledge } from './learning.js';
-import { reviewPlan, submitPlan } from './plan.js';
+import { planSettings, reviewPlan, submitPlan } from './plan.js';
 import { createPullRequest } from './pull-request.js';
 import { addHistory, checkGates, loadRun, recordGate, repoState, updateRun } from './run-store.js';
 
@@ -317,9 +317,15 @@ export async function runDemo(options = {}) {
     const planReview = await reviewPlan(workspace, {
       projectId: ORDERS, storyId: STORY, planHash: plan.planHash, verdict: 'ready', reviewer: 'demo-plan-reviewer',
       findings: [{ priority: 'P3', title: 'Discount rate is a literal', detail: 'The 10 percent rate is written in the function; a constant would be easier to change.' }],
-      areas: DEMO_PLAN_AREAS,
+      areas: DEMO_PLAN_AREAS, settings: planSettings(manifest),
     });
-    check('an independent evaluation with no P0 or P1 findings makes the plan ready', planReview.readiness.ok && planReview.review?.counts.P3 === 1);
+    check('one sign-off is not enough: the same plan needs a second, fresh evaluation', planReview.readiness.ok === false && planReview.readyPasses === 1 && planReview.review?.counts.P3 === 1);
+    const planConfirmed = await reviewPlan(workspace, {
+      projectId: ORDERS, storyId: STORY, planHash: plan.planHash, verdict: 'ready', reviewer: 'demo-plan-reviewer', findings: [],
+      areas: { ...DEMO_PLAN_AREAS, 'edge-cases': { status: 'ok', looked: 'Second reading: an order with no customer, an empty order and a repeated request.' } },
+      settings: planSettings(manifest),
+    });
+    check('a confirming evaluation with no P0 or P1 findings makes the plan ready', planConfirmed.readiness.ok && planConfirmed.readyPasses === 2);
 
     // Implement the change (in a real session the agent edits these files).
     fs.writeFileSync(path.join(repoPath, 'src', 'pricing.js'), PRICING_V2);

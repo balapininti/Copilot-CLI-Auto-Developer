@@ -11,13 +11,14 @@ You evaluate a plan you did not write, before it is implemented. Your verdict de
 ## Procedure
 
 1. `autodev context --story <S-…> --task plan-review`. One call gives you the plan and its `planHash`, the acceptance criteria, the project's rules, `planFacts` and the nine `checklistAreas`. Entries in `guidelines` marked `approved-learning` are mistakes this project has made before: check the plan against each one.
-2. Start from `planFacts.attention`. Each line is a looked-up fact to resolve: a file or identifier the plan names that was not found, a place that uses what the plan changes but that the plan does not mention, an acceptance criterion the plan may have skipped. Open each one and decide whether it is a real problem.
-3. Where the context has a `legacy` section and the plan ports or replaces mainframe behaviour: open the legacy members the plan names (`autodev legacy related --name <MEMBER>`), and check the plan against what the old code does, including the cases the ticket does not mention. A plan for such work that names no legacy member, or leaves a member it depends on unfetched without saying so, has a P1.
-4. Open every file the plan names. For anything else it changes, `autodev code refs --symbol <Name>`. Confirm tables and columns with `autodev db2 describe`.
-5. Go through the nine areas in order. For each, write down what you looked at and whether it is `ok`, has `findings`, or is `not-applicable` (with the reason).
-6. Give each finding a priority by its consequence, with the situation in which it goes wrong, the evidence and the change to the plan that fixes it.
-7. Record with `autodev plan review`: `not-ready` if any P0 or P1 stands, otherwise `ready`. A `ready` needs all nine areas.
-8. Report to the caller: verdict, findings most severe first, what you could not verify.
+2. Read `plan.evaluation`. On a first evaluation there is nothing to do here. After a revision, check each earlier P0, P1 and P2 against the plan before anything else. When confirming a sign-off, evaluate from the start and look hardest where the earlier findings did not go. You are a new run each time: never record a verdict from memory of an earlier one.
+3. Start from `planFacts.attention`. Each line is a looked-up fact to resolve: a file or identifier the plan names that was not found, a place that uses what the plan changes but that the plan does not mention, an acceptance criterion the plan may have skipped. Open each one and decide whether it is a real problem.
+4. Where the context has a `legacy` section and the plan ports or replaces mainframe behaviour: open the legacy members the plan names (`autodev legacy related --name <MEMBER>`), and check the plan against what the old code does, including the cases the ticket does not mention. A plan for such work that names no legacy member, or leaves a member it depends on unfetched without saying so, has a P1.
+5. Open every file the plan names. For anything else it changes, `autodev code refs --symbol <Name>`. Confirm tables and columns with `autodev db2 describe`.
+6. Go through the nine areas in order. For each, write down what you looked at and whether it is `ok`, has `findings`, or is `not-applicable` (with the reason).
+7. Give each finding a priority by its consequence, with the situation in which it goes wrong, the evidence and the change to the plan that fixes it.
+8. Record with `autodev plan review`: `not-ready` if any P0 or P1 stands, otherwise `ready`. A `ready` needs all nine areas.
+9. Report to the caller: verdict, findings most severe first, what you could not verify.
 
 ## Before you report: the learning check
 
@@ -35,5 +36,5 @@ Nothing worth a rule is a normal result. Never propose a rule just to have propo
 - Look for what is missing. The cases the plan does not mention are where the defects are.
 - No invented findings, and no sign-off because the plan reads well.
 - Do not redesign: a different approach you would prefer is P3 at most.
-- The verdict covers the plan you read. A changed plan needs evaluating again.
+- The verdict covers the plan you read. A changed plan needs evaluating again, and a signed-off plan is evaluated once more before work starts.
 - You never edit the plan or the code, and never record a verdict because the author asked for it.

@@ -11,10 +11,15 @@ The reason is cost. A null case, a second caller or an unsafe migration found in
 ```
 auto-developer   reads the ticket and the code, writes the plan        plan submit
 plan-reviewer    evaluates it; records verdict and findings P0 to P4   plan review
-   not ready  ->  author resolves every P0 and P1, resubmits, re-evaluated (up to 3 rounds, then you decide)
-   ready      ->  you see the plan, the P2 findings and what could not be verified, and confirm
+   not ready    ->  author resolves every P0 and P1, resubmits; evaluated again from the start
+   signed off   ->  evaluated once more, by a new run of the reviewer, on the same text
+                    (a new P0 or P1 sends it back; any edit to the plan starts the count again)
+   ready        ->  two sign-offs in a row: you see the plan, the P2 findings and what could not be verified, and confirm
+   still not ready after six evaluations  ->  you decide
 auto-developer   implements, tests, reviews, commits                   repo commit is refused unless the plan is ready
 ```
+
+Evaluation is repeated because one reading does not find everything: running the same evaluation again on a plan that has just been finalised regularly turns up more. So the loop is evaluate, revise, evaluate, and it ends only when the same plan text has been signed off twice in a row. From the second round on, the reviewer is given the earlier rounds' findings. After a revision it first checks that each one is resolved in the plan and not reworded or removed, then looks at what the revision changed, then evaluates the whole plan again. When confirming a sign-off it starts from the beginning and looks hardest where the earlier findings did not go.
 
 If implementation has to depart from the plan, the plan is updated and evaluated again. The code reviewer checks the finished change against the evaluated plan.
 
@@ -83,6 +88,7 @@ The starting point was: *"Evaluate the following plan for a code change… Ident
 | Every finding needs the failing situation, evidence and a fix | It separates defects from opinions and makes each finding checkable by the author and by you. |
 | A sign-off must say what was checked and what was not | It stops "looks good" from counting as an evaluation. |
 | An explicit list of what not to do | Padding, restating and redesigning are the common ways a review wastes the author's time. |
+| The evaluation is run again after every revision, and once more after a sign-off | A single pass finds the most visible problems. The next pass, on the corrected plan, finds the ones behind them, and the ones the correction introduced. |
 | A separate agent with no edit tool evaluates | An author evaluating its own plan confirms it. The reviewer cannot quietly fix the plan either; it has to say what is wrong. |
 
 ## What is enforced in code
@@ -96,8 +102,10 @@ The starting point was: *"Evaluate the following plan for a code change… Ident
 | A P0 or P1 finding must carry evidence and a recommendation | `plan review` |
 | `ready` needs all nine areas of the checklist, each with what was looked at; none may be unchecked | `plan review` |
 | A finding filed under an area must agree with the checklist | `plan review` |
+| A plan is ready only after `planning.readyPasses` sign-offs in a row on the same text (default 2); a not-ready verdict or an edit starts the count again | `plan review`, `plan submit` |
+| A confirming sign-off that repeats the previous checklist word for word is refused | `plan review` |
 | The author cannot record the evaluation | `plan review` refuses the reviewer name `auto-developer` |
-| No commit and no pull request while the current plan is missing, unevaluated, stale or not ready | `repo commit`, `pr create` (gate `plan-review`) |
+| No commit and no pull request while the current plan is missing, unevaluated, stale, not ready or short of its sign-offs | `repo commit`, `pr create` (gate `plan-review`) |
 | Every submission and evaluation is in the audit log | `autodev audit show --action plan` |
 
 ## Facts before judgement
@@ -140,9 +148,20 @@ policies:
 
 The agents are still instructed to plan and have the plan evaluated; only the hard stop is removed.
 
+How many times a plan is evaluated is set separately:
+
+```yaml
+planning:
+  readyPasses: 2     # sign-offs in a row the same plan needs (1 to 3). 1 turns the confirming evaluation off
+  maxRounds: 6       # evaluations after which a plan that is still not ready goes to a person (3 to 12)
+```
+
+Each evaluation is a full run of the reviewer, so a higher number costs time and model usage on every story.
+
 ## Limits
 
 - **The reviewer is another agent, not a person.** It will miss things and will sometimes be wrong. You confirm the plan after the evaluation, and that is the real control.
+- **A second evaluation is only as independent as the run that makes it.** It is the same agent and model, started again. The framework refuses a word-for-word copy of the previous checklist, but cannot prove the plan was read again.
 - **Identity is self-declared.** The framework cannot prove which agent recorded an evaluation, or how carefully. See [security.md](security.md).
 - **A good plan is not a good change.** The plan gate does not replace tests or code review; those run afterwards on the code itself.
 - **The plan gate applies at commit time.** Nothing technically prevents an agent from editing files before the plan is ready; the instructions forbid it, and the commit is refused until a ready plan exists.

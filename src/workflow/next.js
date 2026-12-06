@@ -28,7 +28,7 @@
  * @property {string[]} storyGaps
  * @property {string[]} projectRepositories
  * @property {boolean} planRequired
- * @property {{ exists: boolean, evaluated: boolean, stale: boolean, verdict: string | null, rounds: number, blocking: string[], shouldFix: string[] }} plan
+ * @property {{ exists: boolean, evaluated: boolean, stale: boolean, verdict: string | null, rounds: number, readyPasses?: number, passesRequired?: number, maxRounds?: number, blocking: string[], shouldFix: string[] }} plan
  * @property {RepoFacts[]} repos
  * @property {boolean} [learningChecked] the learning check has been run for this story
  * @property {Array<{ id: string, action: string, summary: string }>} [pendingApprovals] requests waiting for a person
@@ -115,7 +115,7 @@ export function nextStep(facts) {
     };
   }
   if (plan.verdict !== 'ready') {
-    const escalate = plan.rounds >= 3;
+    const escalate = plan.rounds >= (plan.maxRounds ?? 6);
     return {
       step: escalate ? 'plan-disagreement' : 'revise-plan',
       title: escalate ? 'Take the plan disagreement to the user' : 'Revise the plan to resolve the blocking findings',
@@ -123,6 +123,16 @@ export function nextStep(facts) {
       command: escalate ? `autodev plan show --story ${story}` : `autodev plan submit --story ${story} --file <plan.md>`,
       why: escalate ? `The plan is still not ready after ${plan.rounds} evaluations. A person decides how to proceed.` : `The plan was evaluated as not ready.${planNote}`,
       details: plan.blocking,
+    };
+  }
+  const passesRequired = plan.passesRequired ?? 1;
+  const readyPasses = plan.readyPasses ?? passesRequired;
+  if (readyPasses < passesRequired) {
+    return {
+      step: 'confirm-plan', title: 'Hand the plan to the plan-reviewer agent for a confirming evaluation', actor: 'plan-reviewer', skill: 'plan-review', repository: null,
+      command: `autodev plan check --story ${story}`,
+      why: `The plan has passed ${readyPasses} of ${passesRequired} evaluations. A second, fresh reading of the same plan regularly finds what the first missed, so start the plan-reviewer agent again; do not reuse the earlier answer.${planNote}`,
+      details: plan.shouldFix.length > 0 ? [`Resolving these first saves a round, because changing the plan starts the count again: ${plan.shouldFix.join('; ')}`] : [],
     };
   }
 

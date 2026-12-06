@@ -11,6 +11,7 @@
 import { AutoDevError, ErrorCodes } from '../core/errors.js';
 import { loadGuidelines } from '../core/project-context.js';
 import { membersNamedIn } from './legacy.js';
+import { planSettings, readyPassesOf } from './plan.js';
 
 /** What each task receives. `guidelines` is the task type understood by loadGuidelines. */
 const TASKS = Object.freeze({
@@ -122,6 +123,7 @@ export function buildContext(workspace, input) {
       verdict: current?.verdict ?? (run.plan.review ? 'changed since evaluation' : 'not evaluated'),
       findingsToAddress: findings,
       notVerifiedByReviewer: current?.notVerified ?? null,
+      ...(input.task === 'plan-review' ? { evaluation: evaluationRound(run.plan, input.manifest) } : {}),
       ...(spec.planText ? { text: clip(run.plan.text, Math.floor(budget * 0.35)).text } : {}),
     };
     if (!spec.planText) left.push('plan text (autodev plan show prints it)');
@@ -185,4 +187,32 @@ export function buildContext(workspace, input) {
   };
   const chars = JSON.stringify(bundle).length;
   return { ...bundle, size: { chars, approxTokens: Math.round(chars / 4), budgetChars: budget, overBudget: chars > budget } };
+}
+
+/**
+ * What a plan reviewer needs to know about the evaluations before this one.
+ * @param {Record<string, any>} plan
+ * @param {Record<string, any>} manifest
+ */
+function evaluationRound(plan, manifest) {
+  const { passes, maxRounds } = planSettings(manifest);
+  const done = readyPassesOf(plan);
+  const earlier = (plan.reviews ?? []).slice(-5).map((/** @type {any} */ review) => ({
+    planVersion: review.version,
+    verdict: review.verdict,
+    findings: (review.findings ?? []).filter((/** @type {any} */ finding) => ['P0', 'P1', 'P2'].includes(finding.priority)).map((/** @type {any} */ finding) => `${finding.priority} [${finding.area ?? 'general'}] ${finding.title}`),
+  }));
+  return {
+    round: (plan.rounds ?? 0) + 1,
+    maxRounds,
+    signOffsSoFar: done,
+    signOffsNeeded: passes,
+    kind: earlier.length === 0 ? 'first' : done > 0 ? 'confirming' : 'after-revision',
+    earlier,
+    how: earlier.length === 0
+      ? 'First evaluation of this plan.'
+      : done > 0
+        ? 'This exact plan has already been signed off. Evaluate it again from the start, as if nobody had: open the code yourself, and spend most effort on the areas and cases the earlier findings did not touch. Agreeing with the earlier sign-off is not the job.'
+        : 'The plan was revised after earlier findings. First check that each earlier P0, P1 and P2 is resolved in the plan and not merely reworded or removed. Then check what the revision itself changed or broke. Then evaluate the whole plan again; a revision often moves the problem rather than removing it.',
+  };
 }

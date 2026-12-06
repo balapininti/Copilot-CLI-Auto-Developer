@@ -13,7 +13,7 @@ import { resolveInside, safeId } from '../../core/state-store.js';
 import { PLAN_AREAS, CODE_AREAS } from '../../workflow/checklist.js';
 import { buildContext, CONTEXT_TASKS } from '../../workflow/context.js';
 import { nextStep, progress } from '../../workflow/next.js';
-import { checkPlan, planReviewRequired } from '../../workflow/plan.js';
+import { checkPlan, planReviewRequired, planSettings, readyPassesOf } from '../../workflow/plan.js';
 import { checkPlanFacts, referencesAcrossRepos } from '../../workflow/plan-check.js';
 import { routeRequest } from '../../workflow/route.js';
 import { checkGates, loadRun } from '../../workflow/run-store.js';
@@ -112,6 +112,9 @@ export async function gatherFacts(ctx) {
         stale: Boolean(plan?.review) && !current,
         verdict: current?.verdict ?? null,
         rounds: plan?.rounds ?? 0,
+        readyPasses: plan ? readyPassesOf(plan) : 0,
+        passesRequired: planSettings(manifest).passes,
+        maxRounds: planSettings(manifest).maxRounds,
         blocking: titles(['P0', 'P1']),
         shouldFix: titles(['P2']),
       },
@@ -175,7 +178,7 @@ export const assistCommands = {
       if (!run.plan) throw new AutoDevError(ErrorCodes.NOT_FOUND, `No plan has been submitted for ${storyId}. Run: autodev plan submit`);
       const repos = clonesOf(project);
       const facts = await checkPlanFacts({ planText: run.plan.text, criteriaText: run.story?.acceptanceCriteria, schemas: project.manifest.database?.schemas ?? [], repos });
-      return { storyId, planHash: run.plan.hash, version: run.plan.version, readiness: checkPlan(run), searchedRepositories: repos.map((repo) => repo.name), ...facts };
+      return { storyId, planHash: run.plan.hash, version: run.plan.version, readiness: checkPlan(run, planSettings(project.manifest)), searchedRepositories: repos.map((repo) => repo.name), ...facts };
     },
   },
 
