@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import { readAudit } from '../../src/core/audit.js';
 import { parseManifest } from '../../src/core/manifest.js';
 import { main } from '../../src/cli/main.js';
-import { BLOCKING_PRIORITIES, checkPlan, missingSections, normalizeFindings, planReviewRequired, PLAN_SECTIONS, reviewPlan, showPlan, submitPlan } from '../../src/workflow/plan.js';
+import { BLOCKING_PRIORITIES, checkPlan, missingSections, normalizeFindings, planReviewRequired, planSettings, PLAN_SECTIONS, reviewPlan, showPlan, submitPlan } from '../../src/workflow/plan.js';
 import { loadRun } from '../../src/workflow/run-store.js';
 import { expectCode, fullManifest, tempWorkspace, writeProject } from '../helpers.js';
 
@@ -169,6 +169,35 @@ describe('plan', () => {
     assert.equal(masked[0].detail.includes('jane.doe'), false);
   });
 
+  test('a plan is ready only after the configured number of sign-offs in a row on the same text', async () => {
+    const two = { passes: 2, maxRounds: 6 };
+    assert.deepEqual(planSettings(parseManifest('id: p\n').manifest), two);
+    assert.deepEqual(planSettings(parseManifest('id: p\nplanning:\n  readyPasses: 1\n  maxRounds: 4\n').manifest), { passes: 1, maxRounds: 4 });
+    assert.deepEqual(planSettings({}), { passes: 1, maxRounds: 6 });
+    assert.throws(() => parseManifest('id: p\nplanning:\n  readyPasses: 9\n'));
+    const second = { 'tests': { status: 'ok', looked: 'Second reading: ran the planned test against the unchanged code in my head and it fails.' } };
+
+    const plan = await submit();
+    const first = await review({ planHash: plan.planHash, settings: two });
+    assert.equal(first.readiness.ok, false);
+    assert.equal(first.readyPasses, 1);
+    await expectCode(() => review({ planHash: plan.planHash, settings: two }), 'INVALID_ARGUMENT');
+    // A confirming evaluation that finds a blocker sends the plan back and the count starts again.
+    const sentBack = await review({ planHash: plan.planHash, verdict: 'not-ready', findings: [p1()], areas: areas({ 'edge-cases': { status: 'findings', looked: 'Second reading: followed a guest order through price() and its callers.' } }), settings: two });
+    assert.equal(sentBack.readyPasses, 0);
+    const revised = await submit(`${PLAN}\nA guest order is priced as a non-member.\n`);
+    assert.equal(revised.readyPasses, 0);
+    assert.equal((await review({ planHash: revised.planHash, settings: two })).readiness.ok, false);
+    const confirmed = await review({ planHash: revised.planHash, areas: areas(second), settings: two });
+    assert.equal(confirmed.readiness.ok, true);
+    assert.equal(confirmed.readyPasses, 2);
+    assert.equal(confirmed.rounds, 4);
+    // Any change to a signed-off plan needs both sign-offs again.
+    const changed = await submit(`${PLAN}\nA guest order is priced as a non-member. Zero-value orders are skipped.\n`);
+    assert.equal(checkPlan(loadRun(ws.workspace, P, S), two).ok, false);
+    assert.equal(changed.readyPasses, 0);
+  });
+
   test('the command line carries the whole flow', async () => {
     const run = async (/** @type {string[]} */ argv) => {
       /** @type {string[]} */
@@ -194,8 +223,16 @@ describe('plan', () => {
     assert.equal(bare.envelope.error.code, 'INVALID_ARGUMENT', 'a bare list of findings is not a sign-off');
     fs.writeFileSync(findingsFile, JSON.stringify({ areas: areas(), findings: [] }));
     const ready = await run(['plan', 'review', '--story', S, '--plan-hash', hash, '--verdict', 'ready', '--reviewer', 'plan-reviewer', '--findings', findingsFile]);
-    assert.equal(ready.envelope.data.readiness.ok, true);
     assert.equal(ready.envelope.data.review.round, 2);
+    assert.equal(ready.envelope.data.readiness.ok, false, 'one sign-off is not enough by default');
+    assert.match(ready.envelope.data.readiness.blockers[0].reason, /passed 1 of 2 evaluations/);
+    const copied = await run(['plan', 'review', '--story', S, '--plan-hash', hash, '--verdict', 'ready', '--reviewer', 'plan-reviewer', '--findings', findingsFile]);
+    assert.equal(copied.envelope.error.code, 'INVALID_ARGUMENT', 'the same evaluation recorded twice is not a second reading');
+    fs.writeFileSync(findingsFile, JSON.stringify({ areas: areas({ 'edge-cases': { status: 'ok', looked: 'Second reading: traced a retried request and a guest order through price().' } }), findings: [] }));
+    const confirmed = await run(['plan', 'review', '--story', S, '--plan-hash', hash, '--verdict', 'ready', '--reviewer', 'plan-reviewer', '--findings', findingsFile]);
+    assert.equal(confirmed.envelope.data.readiness.ok, true);
+    assert.equal(confirmed.envelope.data.readyPasses, 2);
+    assert.equal(confirmed.envelope.data.review.round, 3);
     const shown = await run(['plan', 'show', '--story', S]);
     assert.match(shown.envelope.data.text, /## Edge cases/);
     const state = await run(['run', 'show', '--story', S]);

@@ -68,6 +68,8 @@ export function applyDefaults(manifest) {
   m.browser = { preferred: 'msedge', chromiumFallback: 'allowed-only-if-approved', allowedHosts: [], ...m.browser };
   m.branching = { featurePattern: 'feature/{storyId}-{slug}', protected: ['main', 'master', 'develop', 'release/*'], ...m.branching };
   m.tests = { required: ['compile', 'unit'], timeoutMinutes: 30, authSkill: null, ...m.tests };
+  // A plan is ready after this many sign-offs in a row on the same text; a person is asked after maxRounds evaluations.
+  m.planning = { readyPasses: 2, maxRounds: 6, ...m.planning };
   m.guidelines = m.guidelines ?? [];
   // Saving without review is the default. Any other value that is present, including a
   // misspelt one, falls to the approval-gated mode.

@@ -18,6 +18,12 @@
  * as ready while a P0 or P1 finding stands, and (unless the project sets
  * policies.planReview to "advisory") nothing is committed and no pull
  * request is opened for a story whose current plan is not ready.
+ *
+ * One evaluation is not the end of it. A second reading of the same plan
+ * regularly finds what the first missed, so a plan is ready only after
+ * `planning.readyPasses` evaluations in a row (two by default) have signed
+ * off the same text. Any finding that sends it back, and any change to the
+ * plan, starts that count again.
  */
 
 import { appendAudit } from '../core/audit.js';
@@ -47,6 +53,18 @@ const MIN_PLAN_CHARS = 200;
 const MAX_FINDINGS = 60;
 
 /**
+ * How many sign-offs in a row a plan needs, and after how many evaluations a person is asked.
+ * @param {Record<string, any> | null | undefined} manifest
+ * @returns {{ passes: number, maxRounds: number }}
+ */
+export function planSettings(manifest) {
+  const whole = (/** @type {unknown} */ value, /** @type {number} */ fallback, /** @type {number} */ min, /** @type {number} */ max) =>
+    Number.isInteger(value) && /** @type {number} */ (value) >= min && /** @type {number} */ (value) <= max ? /** @type {number} */ (value) : fallback;
+  const passes = whole(manifest?.planning?.readyPasses, 1, 1, 3);
+  return { passes, maxRounds: Math.max(whole(manifest?.planning?.maxRounds, 6, 3, 12), passes + 1) };
+}
+
+/**
  * @param {string} text
  * @returns {string[]} required sections that have no heading in the plan
  */
@@ -58,7 +76,7 @@ export function missingSections(text) {
 /**
  * Record the plan for a story. Replaces any earlier plan and its evaluation.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {{ projectId: string, storyId: string, text: string, dryRun?: boolean }} input
+ * @param {{ projectId: string, storyId: string, text: string, dryRun?: boolean, settings?: { passes?: number, maxRounds?: number } }} input
  */
 export async function submitPlan(workspace, input) {
   const text = String(input.text ?? '').replace(/\r\n/g, '\n').trim();
@@ -80,12 +98,12 @@ export async function submitPlan(workspace, input) {
   if (input.dryRun) return { dryRun: true, storyId: input.storyId, planHash: hash, sections: PLAN_SECTIONS };
 
   const result = await updateRun(workspace, input.projectId, input.storyId, (run) => {
-    if (run.plan?.hash === hash) return { ...planView(run), unchanged: true };
+    if (run.plan?.hash === hash) return { ...planView(run, input.settings), unchanged: true };
     const version = (run.plan?.version ?? 0) + 1;
     // The earlier evaluation is kept for the record; it is stale because its planHash no longer matches.
-    run.plan = { version, hash, text, submittedAt: new Date().toISOString(), review: run.plan?.review ?? null, rounds: run.plan?.rounds ?? 0, reviews: run.plan?.reviews ?? [] };
+    run.plan = { version, hash, text, submittedAt: new Date().toISOString(), review: run.plan?.review ?? null, rounds: run.plan?.rounds ?? 0, readyPasses: 0, reviews: run.plan?.reviews ?? [] };
     addHistory(run, 'plan-submitted', { version, planHash: hash });
-    return { ...planView(run), unchanged: false };
+    return { ...planView(run, input.settings), unchanged: false };
   });
   if (!result.unchanged) {
     await appendAudit(workspace, input.projectId, { action: 'plan.submitted', outcome: 'success', details: { storyId: input.storyId, version: result.version, planHash: hash } });
@@ -94,6 +112,8 @@ export async function submitPlan(workspace, input) {
     ...result,
     next: result.readiness.ok
       ? 'This plan is already evaluated as ready.'
+      : result.review?.verdict === 'ready'
+      ? 'This plan has been signed off, and needs one more independent evaluation of the same text. Hand it to the plan-reviewer agent again.'
       : 'Hand the plan to the plan-reviewer agent for an independent evaluation. Do not start implementing until it is recorded as ready and the user has confirmed it.',
   };
 }
@@ -132,7 +152,7 @@ export function normalizeFindings(input) {
 /**
  * Record the evaluation of the current plan.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {{ projectId: string, storyId: string, planHash: string, verdict: string, reviewer: string, findings: unknown, areas?: unknown, checked?: string | null, notVerified?: string | null }} input
+ * @param {{ projectId: string, storyId: string, planHash: string, verdict: string, reviewer: string, findings: unknown, areas?: unknown, checked?: string | null, notVerified?: string | null, settings?: { passes?: number, maxRounds?: number } }} input
  *   `areas`: the checklist, one entry per area in PLAN_AREAS. Required for a ready verdict.
  */
 export async function reviewPlan(workspace, input) {
@@ -165,6 +185,12 @@ export async function reviewPlan(workspace, input) {
         details: { currentPlanHash: run.plan.hash, version: run.plan.version },
       });
     }
+    const previous = run.plan.review && run.plan.review.planHash === run.plan.hash ? run.plan.review : null;
+    if (input.verdict === 'ready' && previous?.verdict === 'ready' && JSON.stringify(previous.checklist) === JSON.stringify(checklist)) {
+      // A second sign-off is worth something only if the plan was read again.
+      throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'This is a copy of the previous evaluation. A confirming evaluation reads the plan and the code again and records what it looked at this time.');
+    }
+    run.plan.readyPasses = input.verdict === 'ready' ? (previous ? run.plan.readyPasses ?? 0 : 0) + 1 : 0;
     run.plan.review = {
       verdict: input.verdict,
       planHash: run.plan.hash,
@@ -181,7 +207,7 @@ export async function reviewPlan(workspace, input) {
     // Kept across revisions: the findings that sent a plan back are what a project learns from.
     run.plan.reviews = [...(run.plan.reviews ?? []), { verdict: input.verdict, version: run.plan.version, at: run.plan.review.at, counts: run.plan.review.counts, findings: findings.map((finding) => ({ priority: finding.priority, area: finding.area, title: finding.title })) }].slice(-20);
     addHistory(run, 'plan-reviewed', { version: run.plan.version, verdict: input.verdict, reviewer, counts: run.plan.review.counts });
-    return planView(run);
+    return planView(run, input.settings);
   });
   await appendAudit(workspace, input.projectId, {
     action: 'plan.reviewed',
@@ -194,16 +220,27 @@ export async function reviewPlan(workspace, input) {
 /**
  * Is the story's current plan evaluated and ready?
  * @param {Record<string, any>} run
+ * @param {{ passes?: number }} [settings] from planSettings(manifest); one sign-off when left out
  * @returns {{ ok: boolean, blockers: Array<{ gate: string, reason: string }> }}
  */
-export function checkPlan(run) {
+export function checkPlan(run, settings = {}) {
   const blockers = [];
   const plan = run.plan;
   if (!plan) blockers.push({ gate: 'plan-review', reason: 'No implementation plan has been submitted for this story (autodev plan submit).' });
   else if (!plan.review) blockers.push({ gate: 'plan-review', reason: 'The plan has not been evaluated yet. Hand it to the plan-reviewer agent.' });
   else if (plan.review.planHash !== plan.hash) blockers.push({ gate: 'plan-review', reason: 'The plan was changed after it was evaluated. The current plan needs an evaluation.' });
   else if (plan.review.verdict !== 'ready') blockers.push({ gate: 'plan-review', reason: `The plan was evaluated as not ready (${plan.review.counts.P0} P0, ${plan.review.counts.P1} P1). Revise it and have it evaluated again.` });
+  else if (readyPassesOf(plan) < (settings.passes ?? 1)) blockers.push({ gate: 'plan-review', reason: `The plan has passed ${readyPassesOf(plan)} of ${settings.passes} evaluations. It needs another independent evaluation of the same plan: a second reading regularly finds what the first missed.` });
   return { ok: blockers.length === 0, blockers };
+}
+
+/**
+ * Sign-offs in a row for the current plan text. Plans recorded before this was counted have one if they are ready.
+ * @param {Record<string, any>} plan
+ */
+export function readyPassesOf(plan) {
+  if (!plan?.review || plan.review.planHash !== plan.hash || plan.review.verdict !== 'ready') return 0;
+  return plan.readyPasses ?? 1;
 }
 
 /**
@@ -216,8 +253,9 @@ export function planReviewRequired(manifest) {
 
 /**
  * @param {Record<string, any>} run
+ * @param {{ passes?: number, maxRounds?: number }} [settings]
  */
-function planView(run) {
+function planView(run, settings = {}) {
   const plan = run.plan;
   return {
     storyId: run.storyId,
@@ -226,7 +264,10 @@ function planView(run) {
     submittedAt: plan.submittedAt,
     review: plan.review && plan.review.planHash === plan.hash ? plan.review : null,
     staleReview: plan.review && plan.review.planHash !== plan.hash ? { verdict: plan.review.verdict, at: plan.review.at } : null,
-    readiness: checkPlan(run),
+    rounds: plan.rounds ?? 0,
+    readyPasses: readyPassesOf(plan),
+    passesRequired: settings.passes ?? 1,
+    readiness: checkPlan(run, settings),
   };
 }
 
@@ -235,9 +276,10 @@ function planView(run) {
  * @param {import('../core/workspace.js').Workspace} workspace
  * @param {string} projectId
  * @param {string} storyId
+ * @param {{ passes?: number, maxRounds?: number }} [settings]
  */
-export function showPlan(workspace, projectId, storyId) {
+export function showPlan(workspace, projectId, storyId, settings) {
   const run = loadRun(workspace, projectId, storyId);
   if (!run.plan) throw new AutoDevError(ErrorCodes.NOT_FOUND, `No plan has been submitted for ${storyId}.`);
-  return { ...planView(run), text: run.plan.text };
+  return { ...planView(run, settings), text: run.plan.text };
 }
