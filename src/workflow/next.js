@@ -159,8 +159,13 @@ export function nextStep(facts) {
     return {
       step: 'capture-learnings', title: 'Look for what this story should teach the project', actor: 'auto-developer', skill: 'learning-management', repository: null,
       command: `autodev learn suggest --story ${story}`,
-      why: 'Every story ends with this check. It lists what went wrong on the way (plan findings, gates that failed) and what keeps recurring across stories, so that a rule can be proposed for the user to approve.',
-      details: ['Also propose a rule for any correction the user gave you during this story that will apply again.'],
+      why: 'Every story ends with this check. It lists what went wrong on the way (plan findings, gates that failed) and what keeps recurring across stories, so that a rule can be saved for later stories.',
+      details: [
+        'Also propose a rule for any correction the user gave you during this story that will apply again.',
+        'File each rule where it belongs: --scope project, --scope skill, or --scope agent for a rule about how an agent should work in any project.',
+        'Say which saved rules helped on this story and which it showed to be wrong: autodev learn feedback (the learning-management skill explains it).',
+        'If autodev learn review shows a learnings file with rules that say the same thing, merge them: autodev learn merge.',
+      ],
     };
   }
   return {

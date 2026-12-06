@@ -6,12 +6,13 @@
  *   apply    after approval, writes exactly the approved text, nothing else.
  *   verify   detects knowledge files changed by any other route.
  *
- * A project may opt in to `learning.persistence: auto-save`. Then a proposed
- * learning is written straight away, without a person reviewing it. The
+ * `learning.persistence: auto-save` is the default. A proposed learning is
+ * then written straight away, without a person reviewing it; a project sets
+ * `explicit-approval-only` to have a person approve each one first. The
  * same checks and the same single write path apply, each such entry is
  * marked as unreviewed in the file and logged, there is a daily cap, and a
- * person can remove any entry (removeLearning). Only a person can turn the
- * setting on: agents cannot edit project.yaml and onboarding cannot set it.
+ * person can remove any entry (removeLearning). Agents cannot
+ * change the setting: they cannot edit project.yaml.
  *
  * Enforcement sits at the file boundary, not in a prompt:
  *   - `apply` is the only code path that writes a knowledge file, and it
@@ -127,10 +128,57 @@ function assertApprovedBase(workspace, projectId, target, current) {
 }
 
 /**
+ * Rules taken out of this project's knowledge by a merge or a retirement. A
+ * rule on this list is not saved again.
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {string} projectId
+ * @returns {Record<string, Array<{ id: string, at: string }>>}
+ */
+export function readRemovedKnowledge(workspace, projectId) {
+  return readJson(path.join(stateDirFor(workspace, 'learning', projectId), 'removed.json'), /** @type {Record<string, any>} */ ({}));
+}
+
+/**
+ * Read and, if wanted, rewrite one knowledge file of a project, under its lock
+ * and only if the file is exactly what was approved. Rules that a rewrite
+ * drops are recorded as removed.
+ * @template T
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {string} projectId
+ * @param {string} skill a knowledge area
+ * @param {(file: { display: string, current: string | null, write: (content: string, droppedIds: string[]) => string }) => Promise<T> | T} fn
+ * @returns {Promise<T>}
+ */
+export function withKnowledgeFile(workspace, projectId, skill, fn) {
+  if (!KNOWLEDGE_AREAS.includes(skill)) {
+    throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `Unknown knowledge area "${skill}". Use one of: ${KNOWLEDGE_AREAS.join(', ')}.`);
+  }
+  const target = relativeTarget(skill);
+  return withLock(`${integrityFile(workspace, projectId)}.lock`, async () => {
+    const current = readOrNull(path.join(projectDir(workspace, projectId), target));
+    assertApprovedBase(workspace, projectId, target, current);
+    return fn({
+      display: `projects/${projectId}/${target}`,
+      current,
+      write: (content, droppedIds) => {
+        const hash = writeKnowledge(workspace, projectId, target, content);
+        if (droppedIds.length > 0) {
+          const removed = readRemovedKnowledge(workspace, projectId);
+          removed[skill] = [...(removed[skill] ?? []), ...droppedIds.map((id) => ({ id, at: new Date().toISOString() }))];
+          ensureDir(stateDirFor(workspace, 'learning', projectId));
+          atomicWriteJson(path.join(stateDirFor(workspace, 'learning', projectId), 'removed.json'), removed);
+        }
+        return hash;
+      },
+    });
+  });
+}
+
+/**
  * Stage a proposed learning and request approval for its exact text.
  * @param {import('../core/workspace.js').Workspace} workspace
  * @param {{ projectId: string, skill: string, rule: string, evidence: string, source: string, autoSave?: boolean }} input
- *   `autoSave`: the project has opted in to saving learnings without review.
+ *   `autoSave`: the project saves learnings without review (the default).
  * @returns {Promise<Record<string, any>>}
  */
 export async function proposeLearning(workspace, input) {
@@ -234,7 +282,7 @@ export async function applyLearning(workspace, input) {
   const proposal = readJson(proposalFile(workspace, input.projectId, input.approvalId), /** @type {Record<string, any> | null} */ (null));
   if (!proposal) throw new AutoDevError(ErrorCodes.NOT_FOUND, `No staged learning for approval ${input.approvalId}.`);
   // A learning staged for a skill is written to the skill, by its own write path.
-  if (proposal.scope === 'skill') return applySkillLearning(workspace, { ...input, proposal });
+  if (proposal.scope === 'skill' || proposal.scope === 'agent') return applySkillLearning(workspace, { ...input, proposal });
   const { payload } = proposal;
   const root = projectDir(workspace, input.projectId);
   const absolute = path.join(root, payload.targetPath);

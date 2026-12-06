@@ -170,7 +170,7 @@ describe('parseManifest: accepted manifests', () => {
     assert.equal(manifest.monitoring.incidentPolicy.createTicket, 'approval-required');
     assert.equal(manifest.monitoring.incidentPolicy.autoStartDevelopment, false);
     assert.equal(manifest.monitoring.incidentPolicy.productionRemediation, 'prohibited');
-    assert.equal(manifest.learning.persistence, 'explicit-approval-only');
+    assert.equal(manifest.learning.persistence, 'auto-save', 'learning saves without review unless the project asks for approval');
     assert.equal(manifest.browser.chromiumFallback, 'allowed-only-if-approved');
     assert.deepEqual(manifest.branching.protected, ['main', 'master', 'develop', 'release/*']);
     assert.deepEqual(manifest.tests.required, ['compile', 'unit']);

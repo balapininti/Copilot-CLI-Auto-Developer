@@ -84,7 +84,7 @@ describe('onboarding: buildManifest', () => {
     assert.equal(manifest.monitoring.incidentPolicy.autoStartDevelopment, false);
     assert.equal(manifest.monitoring.incidentPolicy.productionRemediation, 'prohibited');
     assert.equal(manifest.browser.chromiumFallback, 'allowed-only-if-approved');
-    assert.equal(manifest.learning.persistence, 'explicit-approval-only');
+    assert.equal(manifest.learning.persistence, 'auto-save', 'learning is the one default that is not restrictive');
     assert.deepEqual(manifest.monitoring.thresholds, { errorCount: null, errorRatePercent: null, p95LatencyMs: null });
   });
 

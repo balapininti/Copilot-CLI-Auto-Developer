@@ -219,7 +219,7 @@ export function buildManifest(answers) {
     tests: { required: required.length > 0 ? required : ['compile', 'unit'] },
     guidelines: ['guidelines/architecture.md', 'guidelines/coding-standards.md', 'guidelines/development-workflow.md', 'guidelines/testing-standards.md'],
     securityRestrictions: list(answers.securityRestrictions),
-    learning: { persistence: 'explicit-approval-only' },
+    learning: { persistence: 'auto-save' },
     policies: {
       createPR: 'approval-required',
       createDefect: 'approval-required',

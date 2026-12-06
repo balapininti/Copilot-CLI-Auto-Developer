@@ -34,8 +34,9 @@
 
 .PARAMETER Agent
     Custom agent to start. Default: auto-developer. Others shipped with the
-    framework: incident-investigator, and project-onboarder (start it without
-    -Project to onboard a new project from what already exists on the machine).
+    framework: incident-investigator, front-door (sorts a request and hands it
+    to the right agent), and project-onboarder (start it without -Project to
+    onboard a new project from what already exists on the machine).
 
 .PARAMETER Workspace
     Workspace root. Default: the parent of the repository folder.

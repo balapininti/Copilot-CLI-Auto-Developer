@@ -33,7 +33,10 @@ export function removeDir(dir) {
  */
 export function tempWorkspace() {
   const root = tempDir('autodev-ws-');
-  return { root, workspace: resolveWorkspace({ workspace: root }), cleanup: () => removeDir(root) };
+  const workspace = resolveWorkspace({ workspace: root });
+  // Agent learnings and the record of removed rules live in the repository; tests never write there.
+  workspace.learningsDir = path.join(root, 'automation', '.github', 'learnings');
+  return { root, workspace, cleanup: () => removeDir(root) };
 }
 
 /**

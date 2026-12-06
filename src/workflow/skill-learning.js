@@ -1,14 +1,17 @@
 /**
- * Where a learning belongs: the project, or the skill.
+ * Where a learning belongs: the project, a skill, or an agent.
  *
  *   project scope   projects/<id>/knowledge/<area>/approved.md   (learning.js)
  *                   true for this project: its repositories, services, schemas,
  *                   conventions. Loaded only for this project.
  *   skill scope     .github/skills/<skill>/learnings.md          (this file)
  *                   true wherever the skill is used. Loaded for every project.
+ *   agent scope     .github/learnings/agents/<agent>.md          (this file)
+ *                   how one agent should work, in any project. The name
+ *                   "workflow" is for rules every agent follows.
  *
  * The scope is checked in code, in both directions:
- *   - a skill learning may not name anything that belongs to the proposing
+ *   - a skill or agent learning may not name anything that belongs to the proposing
  *     project (assertScope). Its evidence and source stay in that project's
  *     approval and audit records and are never written to the shared file,
  *     so nothing about one project reaches another through a skill.
@@ -16,8 +19,8 @@
  *     the proposer says why it is specific to the project.
  *
  * The write path mirrors learning.js: one function writes the file and its
- * integrity record, a person approves the exact text unless the project has
- * opted in to saving without review, and a file that does not match its
+ * integrity record, a rule is saved without review unless the project requires a
+ * person to approve the exact text, and a file that does not match its
  * record is not loaded. The integrity record lives beside the skills
  * (learnings-integrity.json) so that learnings travel with the repository.
  */
@@ -33,7 +36,12 @@ import { containsSecret, redactString } from '../core/redact.js';
 import { atomicWriteFile, atomicWriteJson, ensureDir, readJson, safeId, withLock } from '../core/state-store.js';
 import { stateDirFor } from '../core/workspace.js';
 
-export const SCOPES = Object.freeze(['project', 'skill']);
+export const SCOPES = Object.freeze(['project', 'skill', 'agent']);
+/** Scopes whose learnings are loaded for every project. */
+export const SHARED_SCOPES = Object.freeze(['skill', 'agent']);
+/** The agent-scope name for rules that every agent follows. */
+export const WORKFLOW = 'workflow';
+export const REMOVED_FILE = 'removed.json';
 export const SKILL_LEARNINGS_FILE = 'learnings.md';
 /** Skill learnings saved without review, per day, across all projects. */
 export const MAX_AUTO_SAVED_SKILL_PER_DAY = 5;
@@ -42,6 +50,16 @@ const MAX_RULE_LENGTH = 800;
 const TICKET_ID = /\b[A-Z]{1,4}-\d{3,}\b/;
 const POINTER_HEADING = '## Learnings';
 const POINTER = `\n${POINTER_HEADING}\n\nRules learned while using this skill are in \`${SKILL_LEARNINGS_FILE}\` in this folder. They hold for every project. \`autodev context\` includes them; read them before using the skill.\n`;
+/** @param {string} agent */
+const agentPointer = (agent) => `\n${POINTER_HEADING}\n\nRules this agent has learned are in \`.github/learnings/agents/${agent}.md\`, and rules for every agent in \`.github/learnings/agents/${WORKFLOW}.md\`. They hold for every project. \`autodev context\` includes them; follow them.\n`;
+
+/**
+ * The text a skill or agent file gains when it first has learnings.
+ * @param {'skill' | 'agent'} scope
+ * @param {string} name
+ */
+export const pointerFor = (scope, name) => (scope === 'agent' ? agentPointer(name) : POINTER);
+export { POINTER_HEADING };
 
 /**
  * Names that belong to one project. A rule that uses one is about that project.
@@ -77,13 +95,13 @@ export function projectTermsIn(text, terms) {
  */
 export function assertScope(input) {
   if (!SCOPES.includes(input.scope)) {
-    throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, '--scope is required: "project" for a rule about this project, "skill" for a rule that holds wherever the skill is used.');
+    throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, '--scope is required: "project" for a rule about this project, "skill" for a rule that holds wherever the skill is used, "agent" for a rule about how an agent works in any project.');
   }
   const named = projectTermsIn(String(input.rule ?? ''), projectTerms(input.manifest));
-  if (input.scope === 'skill' && named.length > 0) {
+  if (SHARED_SCOPES.includes(input.scope) && named.length > 0) {
     throw new AutoDevError(
       ErrorCodes.INVALID_ARGUMENT,
-      `A skill learning must hold for every project, and this rule names something of this project: ${named.join(', ')}. File it with --scope project, or, if the lesson really is general, restate the rule without those names.`,
+      `${input.scope === 'agent' ? 'An agent' : 'A skill'} learning must hold for every project, and this rule names something of this project: ${named.join(', ')}. File it with --scope project, or, if the lesson really is general, restate the rule without those names.`,
       { details: { named } },
     );
   }
@@ -96,27 +114,72 @@ export function assertScope(input) {
 }
 
 /**
+ * @typedef {object} SharedTarget
+ * @property {'skill' | 'agent'} scope
+ * @property {string} name
+ * @property {string} file absolute path of the learnings file
+ * @property {string} display the path shown to people and stored in approvals
+ * @property {string} integrityFile
+ * @property {string | null} pointerFile the skill or agent file that is told where its learnings are
+ * @property {string} audience
+ */
+
+/**
+ * @param {string} dir
+ * @param {(entry: fs.Dirent) => string | null} pick
+ */
+function namesIn(dir, pick) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).map(pick).filter((name) => name !== null).map(String).sort();
+}
+
+/**
+ * The agents a learning can be filed under.
  * @param {import('../core/workspace.js').Workspace} workspace
  */
-function integrityPath(workspace) {
-  return path.join(workspace.skillsDir, 'learnings-integrity.json');
+export function knownAgents(workspace) {
+  return [WORKFLOW, ...namesIn(workspace.agentsDir, (entry) => (entry.isFile() && entry.name.endsWith('.agent.md') ? entry.name.slice(0, -'.agent.md'.length) : null))];
 }
 
 /**
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {string} skill
  */
-function skillFolder(workspace, skill) {
-  const dir = path.join(workspace.skillsDir, safeId(skill, 'skill name'));
-  if (!fs.existsSync(path.join(dir, 'SKILL.md'))) {
-    const known = fs.existsSync(workspace.skillsDir) ? fs.readdirSync(workspace.skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort() : [];
-    throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `There is no skill "${skill}". Use one of: ${known.join(', ')}.`);
-  }
-  return dir;
+export function knownSkills(workspace) {
+  return namesIn(workspace.skillsDir, (entry) => (entry.isDirectory() && fs.existsSync(path.join(workspace.skillsDir, entry.name, 'SKILL.md')) ? entry.name : null));
 }
 
-/** @param {string} skill */
-const displayTarget = (skill) => `skills/${skill}/${SKILL_LEARNINGS_FILE}`;
+/**
+ * Resolve where a shared learning lives. Refuses a skill or agent that does not exist.
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {string} scope
+ * @param {string} name
+ * @returns {SharedTarget}
+ */
+export function sharedTarget(workspace, scope, name) {
+  if (scope === 'agent') {
+    const id = safeId(String(name ?? ''), 'agent name');
+    if (!knownAgents(workspace).includes(id)) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `There is no agent "${id}". Use one of: ${knownAgents(workspace).join(', ')}.`);
+    return {
+      scope: 'agent', name: id,
+      file: path.join(workspace.learningsDir, 'agents', `${id}.md`),
+      display: `learnings/agents/${id}.md`,
+      integrityFile: path.join(workspace.learningsDir, 'agents-integrity.json'),
+      pointerFile: id === WORKFLOW ? null : path.join(workspace.agentsDir, `${id}.agent.md`),
+      audience: id === WORKFLOW ? 'every agent' : `the ${id} agent`,
+    };
+  }
+  if (scope !== 'skill') throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `Unknown shared scope "${scope}". Use one of: ${SHARED_SCOPES.join(', ')}.`);
+  const id = safeId(String(name ?? ''), 'skill name');
+  if (!knownSkills(workspace).includes(id)) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `There is no skill "${id}". Use one of: ${knownSkills(workspace).join(', ')}.`);
+  return {
+    scope: 'skill', name: id,
+    file: path.join(workspace.skillsDir, id, SKILL_LEARNINGS_FILE),
+    display: `skills/${id}/${SKILL_LEARNINGS_FILE}`,
+    integrityFile: path.join(workspace.skillsDir, 'learnings-integrity.json'),
+    pointerFile: path.join(workspace.skillsDir, id, 'SKILL.md'),
+    audience: `the ${id} skill`,
+  };
+}
 
 /**
  * @param {string} file
@@ -132,42 +195,128 @@ function readOrNull(file) {
 }
 
 /**
+ * The rules in a learnings file. An entry is a "- rule" line and the indented lines under it.
+ * @param {string | null} content
+ * @returns {{ header: string, rules: Array<{ id: string, rule: string, block: string }> }}
+ */
+export function parseRules(content) {
+  if (content === null) return { header: '', rules: [] };
+  const [header, ...blocks] = content.split(/\n(?=- )/);
+  return { header, rules: blocks.map((block) => { const rule = block.split('\n')[0].slice(2); return { id: ruleId(rule), rule, block: block.replace(/\n+$/, '') }; }) };
+}
+
+/**
+ * A short, stable name for a rule, derived from its exact text.
+ * @param {string} rule
+ */
+export function ruleId(rule) {
+  return `R-${sha256(rule).slice(0, 8)}`;
+}
+
+/**
+ * @param {string} header
+ * @param {Array<{ block: string }>} rules
+ */
+export function renderRules(header, rules) {
+  return `${[header.replace(/\n+$/, ''), ...rules.map((entry) => entry.block)].join('\n\n').replace(/\n+$/, '')}\n`;
+}
+
+/**
+ * Rules that were taken out of a shared learnings file: by a person, by a
+ * merge, or because sessions kept finding them wrong. The record travels with
+ * the repository, so a removed rule is neither saved again nor brought back
+ * from another machine's copy.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {string} skill
+ * @returns {Record<string, Array<{ id: string, at: string }>>}
+ */
+export function readRemoved(workspace) {
+  return readJson(path.join(workspace.learningsDir, REMOVED_FILE), /** @type {Record<string, any>} */ ({}));
+}
+
+/**
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {SharedTarget} target
+ * @param {string} rule
+ */
+export function wasRemoved(workspace, target, rule) {
+  return (readRemoved(workspace)[`${target.scope}/${target.name}`] ?? []).some((entry) => entry.id === ruleId(rule));
+}
+
+/**
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {SharedTarget} target
+ * @param {string[]} ids
+ */
+export function recordRemoved(workspace, target, ids) {
+  if (ids.length === 0) return;
+  const removed = readRemoved(workspace);
+  const key = `${target.scope}/${target.name}`;
+  const known = new Set((removed[key] ?? []).map((entry) => entry.id));
+  removed[key] = [...(removed[key] ?? []), ...ids.filter((id) => !known.has(id)).map((id) => ({ id, at: new Date().toISOString() }))];
+  ensureDir(workspace.learningsDir);
+  atomicWriteJson(path.join(workspace.learningsDir, REMOVED_FILE), removed);
+}
+
+/**
+ * @param {SharedTarget} target
  * @param {string | null} current
  */
-function assertRecordedBase(workspace, skill, current) {
-  if (current === null || readJson(integrityPath(workspace), /** @type {Record<string, string>} */ ({}))[skill] === sha256(current)) return;
+function assertRecordedBase(target, current) {
+  if (current === null || readJson(target.integrityFile, /** @type {Record<string, string>} */ ({}))[target.name] === sha256(current)) return;
   throw new AutoDevError(
     ErrorCodes.INTEGRITY_VIOLATION,
-    `${displayTarget(skill)} was created or changed outside "autodev learn", so nothing can be added to it. A person must restore the recorded content or remove the file first.`,
-    { details: { targetPath: displayTarget(skill), howToCheck: 'autodev learn verify' } },
+    `${target.display} was created or changed outside "autodev learn", so nothing can be added to it. A person must restore the recorded content or remove the file first.`,
+    { details: { targetPath: target.display, howToCheck: 'autodev learn verify' } },
   );
 }
 
 /**
- * Write a skill's learnings and the integrity record, and make sure the skill
- * points at them. The only place any of the three is written.
+ * Write a learnings file and its integrity record, note any rule that was
+ * taken out, and make sure the skill or agent points at its learnings. The
+ * only place any of these is written.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {string} skill
+ * @param {SharedTarget} target
+ * @param {string | null} previous
  * @param {string} content
  */
-function writeSkillLearnings(workspace, skill, content) {
-  const dir = skillFolder(workspace, skill);
-  atomicWriteFile(path.join(dir, SKILL_LEARNINGS_FILE), content);
-  const integrity = readJson(integrityPath(workspace), /** @type {Record<string, string>} */ ({}));
-  integrity[skill] = sha256(content);
-  atomicWriteJson(integrityPath(workspace), integrity);
-  const skillFile = path.join(dir, 'SKILL.md');
-  const body = fs.readFileSync(skillFile, 'utf8');
-  if (!body.includes(POINTER_HEADING)) atomicWriteFile(skillFile, `${body.replace(/\s*$/, '\n')}${POINTER}`);
-  return integrity[skill];
+function writeShared(workspace, target, previous, content) {
+  ensureDir(path.dirname(target.file));
+  atomicWriteFile(target.file, content);
+  const integrity = readJson(target.integrityFile, /** @type {Record<string, string>} */ ({}));
+  integrity[target.name] = sha256(content);
+  atomicWriteJson(target.integrityFile, integrity);
+  const kept = new Set(parseRules(content).rules.map((entry) => entry.id));
+  recordRemoved(workspace, target, parseRules(previous).rules.map((entry) => entry.id).filter((id) => !kept.has(id)));
+  if (target.pointerFile && fs.existsSync(target.pointerFile)) {
+    const body = fs.readFileSync(target.pointerFile, 'utf8');
+    if (!body.includes(POINTER_HEADING)) atomicWriteFile(target.pointerFile, `${body.replace(/\s*$/, '\n')}${pointerFor(target.scope, target.name)}`);
+  }
+  return integrity[target.name];
+}
+
+/**
+ * Read and, if wanted, rewrite one shared learnings file, under its lock and
+ * only if the file is exactly what was recorded.
+ * @template T
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {string} scope
+ * @param {string} name
+ * @param {(file: { target: SharedTarget, display: string, current: string | null, write: (content: string) => string }) => Promise<T> | T} fn
+ * @returns {Promise<T>}
+ */
+export function withSharedFile(workspace, scope, name, fn) {
+  const target = sharedTarget(workspace, scope, name);
+  return withLock(`${target.integrityFile}.lock`, async () => {
+    const current = readOrNull(target.file);
+    assertRecordedBase(target, current);
+    return fn({ target, display: target.display, current, write: (content) => writeShared(workspace, target, current, content) });
+  });
 }
 
 /**
  * @param {{ rule: string, evidence: string, source: string }} input
  */
-function clean(input) {
+export function cleanLearning(input) {
   const rule = String(input.rule ?? '').replace(/\s+/g, ' ').trim();
   const evidence = String(input.evidence ?? '').replace(/\s+/g, ' ').trim();
   const source = String(input.source ?? '').replace(/\s+/g, ' ').trim();
@@ -202,142 +351,159 @@ function autoSavedFile(workspace) {
 }
 
 /**
+ * @param {SharedTarget} target
  * @param {string | null} current
- * @param {string} skill
  * @param {string} rule
  * @param {string} note
  */
-function entryFor(current, skill, rule, note) {
-  const header = current === null ? `# Learnings: ${skill}\n\nRules learned while using this skill that hold for every project. Do not edit this file directly; use \`autodev learn propose --scope skill\`.\n` : '';
-  return `${header}\n- ${rule}\n  - ${note}\n`;
+function entryFor(target, current, rule, note) {
+  const title = target.scope === 'agent' ? `# Learnings: ${target.audience}\n\nRules learned about how ${target.audience} should work, in any project. Do not edit this file directly; use \`autodev learn propose --scope agent\`.\n` : `# Learnings: ${target.name}\n\nRules learned while using this skill that hold for every project. Do not edit this file directly; use \`autodev learn propose --scope skill\`.\n`;
+  return `${current === null ? title : ''}\n- ${rule}\n  - ${note}\n`;
 }
 
 /**
- * Propose a learning for a skill. Call assertScope first.
+ * Propose a learning for a skill or an agent. Call assertScope first.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {{ projectId: string, skill: string, rule: string, evidence: string, source: string, autoSave?: boolean }} input
+ * @param {{ projectId: string, scope?: string, skill: string, rule: string, evidence: string, source: string, autoSave?: boolean, maxPerDay?: number }} input
+ *   `skill` is the skill's name, or the agent's name when `scope` is "agent".
  * @returns {Promise<Record<string, any>>}
  */
 export async function proposeSkillLearning(workspace, input) {
-  const { rule, evidence, source } = clean(input);
-  const dir = skillFolder(workspace, input.skill);
-  const absolute = path.join(dir, SKILL_LEARNINGS_FILE);
-  const target = displayTarget(input.skill);
+  const { rule, evidence, source } = cleanLearning(input);
+  const scope = input.scope ?? 'skill';
+  const target = sharedTarget(workspace, scope, input.skill);
   const today = new Date().toISOString().slice(0, 10);
+  const limit = input.maxPerDay ?? MAX_AUTO_SAVED_SKILL_PER_DAY;
+  if (wasRemoved(workspace, target, rule)) {
+    throw new AutoDevError(ErrorCodes.CONFLICT, 'This exact rule was taken out before (removed by a person, merged into another rule, or retired because sessions found it wrong). It is not saved again.', { details: { ruleId: ruleId(rule) } });
+  }
 
   if (input.autoSave) {
-    return withLock(`${integrityPath(workspace)}.lock`, async () => {
-      const current = readOrNull(absolute);
-      assertRecordedBase(workspace, input.skill, current);
+    return withSharedFile(workspace, scope, input.skill, async ({ current, write }) => {
       const log = readJson(autoSavedFile(workspace), /** @type {any[]} */ ([]));
       const savedToday = log.filter((/** @type {any} */ entry) => entry.at.startsWith(today)).length;
-      if (savedToday >= MAX_AUTO_SAVED_SKILL_PER_DAY) {
-        throw new AutoDevError(ErrorCodes.POLICY_PROHIBITED, `Skill learnings saved without review are limited to ${MAX_AUTO_SAVED_SKILL_PER_DAY} a day, and that limit is reached. Tell the user; do not look for another way to save it.`, { details: { savedToday, limit: MAX_AUTO_SAVED_SKILL_PER_DAY } });
+      if (savedToday >= limit) {
+        throw new AutoDevError(ErrorCodes.POLICY_PROHIBITED, `Skill and agent learnings saved without review are limited to ${limit} a day, and that limit is reached. Tell the user; do not look for another way to save it.`, { details: { savedToday, limit } });
       }
-      if (current !== null && current.includes(`- ${rule}\n`)) throw new AutoDevError(ErrorCodes.CONFLICT, 'That rule is already in the skill\'s learnings.');
-      const entry = entryFor(current, input.skill, rule, `Saved: ${today}, automatically, not reviewed by a person`);
-      const fileHash = writeSkillLearnings(workspace, input.skill, `${current ?? ''}${entry}`);
+      if (parseRules(current).rules.some((entry) => entry.rule === rule)) throw new AutoDevError(ErrorCodes.CONFLICT, 'That rule is already in these learnings.');
+      const entry = entryFor(target, current, rule, `Saved: ${today}, automatically, not reviewed by a person`);
+      const fileHash = write(`${current ?? ''}${entry}`);
       ensureDir(path.dirname(autoSavedFile(workspace)));
-      atomicWriteJson(autoSavedFile(workspace), [...log, { at: new Date().toISOString(), skill: input.skill, rule }].slice(-500));
-      await appendAudit(workspace, input.projectId, { action: 'learning.written', outcome: 'success', details: { scope: 'skill', autoSaved: true, approvalId: null, targetPath: target, evidence, source, additionHash: sha256(entry), fileHash } });
+      atomicWriteJson(autoSavedFile(workspace), [...log, { at: new Date().toISOString(), scope, skill: target.name, rule }].slice(-500));
+      await appendAudit(workspace, input.projectId, { action: 'learning.written', outcome: 'success', details: { scope, autoSaved: true, approvalId: null, targetPath: target.display, evidence, source, additionHash: sha256(entry), fileHash } });
       return {
-        saved: true, autoSaved: true, scope: 'skill', approvalId: null, status: 'saved-without-review', targetPath: target, createsFile: current === null,
-        diff: entry.split('\n').map((line) => `+ ${line}`).join('\n'), evidence, source, savedToday: savedToday + 1, dailyLimit: MAX_AUTO_SAVED_SKILL_PER_DAY,
-        next: 'Saved to the skill, for every project. Tell the user what was saved and that they can remove it: autodev learn remove --scope skill --skill <skill> --match "<part of the rule>"',
+        saved: true, autoSaved: true, scope, ruleId: ruleId(rule), approvalId: null, status: 'saved-without-review', targetPath: target.display, createsFile: current === null,
+        diff: entry.split('\n').map((line) => `+ ${line}`).join('\n'), evidence, source, savedToday: savedToday + 1, dailyLimit: limit,
+        next: `Saved for ${target.audience}, in every project. Tell the user what was saved and that they can remove it: autodev learn remove --scope ${scope} --${scope} ${target.name} --match "<part of the rule>"`,
       };
     });
   }
 
-  const current = readOrNull(absolute);
-  assertRecordedBase(workspace, input.skill, current);
-  const addition = entryFor(current, input.skill, rule, `Proposed: ${today}`);
-  const payload = { scope: 'skill', targetPath: target, baseHash: current === null ? null : sha256(current), addition };
-  const approval = await requestApproval(workspace, { projectId: input.projectId, action: Actions.LEARNING_WRITE, summary: `Save a learning to the ${input.skill} skill, for every project`, payload });
+  const current = readOrNull(target.file);
+  assertRecordedBase(target, current);
+  const addition = entryFor(target, current, rule, `Proposed: ${today}`);
+  const payload = { scope, targetPath: target.display, baseHash: current === null ? null : sha256(current), addition };
+  const approval = await requestApproval(workspace, { projectId: input.projectId, action: Actions.LEARNING_WRITE, summary: `Save a learning for ${target.audience}, for every project`, payload });
   const file = proposalFile(workspace, input.projectId, approval.id);
   ensureDir(path.dirname(file));
-  atomicWriteJson(file, { approvalId: approval.id, projectId: input.projectId, scope: 'skill', skill: input.skill, payload, evidence, source, stagedAt: new Date().toISOString() });
+  atomicWriteJson(file, { approvalId: approval.id, projectId: input.projectId, scope, skill: target.name, payload, evidence, source, stagedAt: new Date().toISOString() });
   return {
-    approvalId: approval.id, status: approval.status, scope: 'skill', targetPath: target, createsFile: current === null,
+    approvalId: approval.id, status: approval.status, scope, targetPath: target.display, createsFile: current === null,
     diff: addition.split('\n').map((line) => `+ ${line}`).join('\n'), evidence, source,
     next: `A person reviews it in their own terminal: autodev approvals review ${approval.id} --project ${input.projectId}. Then: autodev learn apply --approval ${approval.id}`,
   };
 }
 
 /**
- * Write an approved skill learning. Called by applyLearning for a proposal staged with scope "skill".
+ * Write an approved skill or agent learning. Called by applyLearning for a proposal staged with a shared scope.
  * @param {import('../core/workspace.js').Workspace} workspace
  * @param {{ projectId: string, approvalId: string, proposal: Record<string, any>, dryRun?: boolean }} input
  */
 export async function applySkillLearning(workspace, input) {
-  const { payload, skill } = input.proposal;
-  if (payload.targetPath !== displayTarget(skill)) throw new AutoDevError(ErrorCodes.INTEGRITY_VIOLATION, 'The staged learning targets a path outside the skill\'s learnings file.');
-  const absolute = path.join(skillFolder(workspace, skill), SKILL_LEARNINGS_FILE);
-  return withLock(`${integrityPath(workspace)}.lock`, async () => {
-    const current = readOrNull(absolute);
-    assertRecordedBase(workspace, skill, current);
+  const { payload, skill, scope } = input.proposal;
+  const target = sharedTarget(workspace, scope, skill);
+  if (payload.targetPath !== target.display) throw new AutoDevError(ErrorCodes.INTEGRITY_VIOLATION, 'The staged learning targets a path outside the learnings file it was proposed for.');
+  return withSharedFile(workspace, scope, skill, async ({ current, write }) => {
     if ((current === null ? null : sha256(current)) !== payload.baseHash) {
-      throw new AutoDevError(ErrorCodes.CONFLICT, 'The skill\'s learnings changed after this one was proposed. Propose it again so the approval matches the current file.', { details: { targetPath: payload.targetPath } });
+      throw new AutoDevError(ErrorCodes.CONFLICT, 'These learnings changed after this one was proposed. Propose it again so the approval matches the current file.', { details: { targetPath: payload.targetPath } });
     }
     if (input.dryRun) return { dryRun: true, approvalStatus: getApproval(workspace, input.projectId, input.approvalId).status, wouldAppendTo: payload.targetPath, text: payload.addition };
     await consumeApproval(workspace, { projectId: input.projectId, id: input.approvalId, action: Actions.LEARNING_WRITE, payload });
-    const fileHash = writeSkillLearnings(workspace, skill, `${current ?? ''}${payload.addition}`);
+    const fileHash = write(`${current ?? ''}${payload.addition}`);
     fs.rmSync(proposalFile(workspace, input.projectId, input.approvalId), { force: true });
-    await appendAudit(workspace, input.projectId, { action: 'learning.written', outcome: 'success', details: { scope: 'skill', approvalId: input.approvalId, targetPath: payload.targetPath, evidence: input.proposal.evidence, source: input.proposal.source, additionHash: sha256(payload.addition), fileHash } });
-    return { written: true, scope: 'skill', targetPath: payload.targetPath, approvalId: input.approvalId };
+    await appendAudit(workspace, input.projectId, { action: 'learning.written', outcome: 'success', details: { scope, approvalId: input.approvalId, targetPath: payload.targetPath, evidence: input.proposal.evidence, source: input.proposal.source, additionHash: sha256(payload.addition), fileHash } });
+    return { written: true, scope, targetPath: payload.targetPath, approvalId: input.approvalId };
   });
 }
 
 /**
- * Remove one skill learning. For a person.
+ * Remove one skill or agent learning. For a person.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {{ projectId: string, skill: string, match: string, removedBy: string, dryRun?: boolean }} input
+ * @param {{ projectId: string, scope?: string, skill: string, match: string, removedBy: string, dryRun?: boolean }} input
  */
 export async function removeSkillLearning(workspace, input) {
   const match = String(input.match ?? '').trim();
   if (match.length < 8) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, '--match is a distinctive part of the rule to remove, at least 8 characters.');
-  const absolute = path.join(skillFolder(workspace, input.skill), SKILL_LEARNINGS_FILE);
-  return withLock(`${integrityPath(workspace)}.lock`, async () => {
-    const current = readOrNull(absolute);
-    if (current === null) throw new AutoDevError(ErrorCodes.NOT_FOUND, `The ${input.skill} skill has no learnings.`);
-    assertRecordedBase(workspace, input.skill, current);
-    const blocks = current.split(/\n(?=- )/);
-    const hits = blocks.map((block, index) => ({ block, index })).filter(({ block, index }) => index > 0 && block.split('\n')[0].includes(match));
-    if (hits.length === 0) throw new AutoDevError(ErrorCodes.NOT_FOUND, 'No learning matches that text.', { details: { rules: blocks.slice(1).map((block) => block.split('\n')[0].slice(2)) } });
-    if (hits.length > 1) throw new AutoDevError(ErrorCodes.CONFLICT, 'More than one learning matches. Give a longer, more specific --match.', { details: { matches: hits.map(({ block }) => block.split('\n')[0].slice(2)) } });
-    const removed = hits[0].block.split('\n')[0].slice(2);
-    if (input.dryRun) return { dryRun: true, wouldRemove: removed, from: displayTarget(input.skill) };
-    const fileHash = writeSkillLearnings(workspace, input.skill, `${blocks.filter((_, index) => index !== hits[0].index).join('\n').replace(/\n+$/, '')}\n`);
-    await appendAudit(workspace, input.projectId, { action: 'learning.removed', outcome: 'success', details: { scope: 'skill', targetPath: displayTarget(input.skill), removedBy: input.removedBy, ruleHash: sha256(removed), fileHash } });
-    return { removed, from: displayTarget(input.skill), remaining: blocks.length - 2 };
+  const scope = input.scope ?? 'skill';
+  return withSharedFile(workspace, scope, input.skill, async ({ target, current, write }) => {
+    if (current === null) throw new AutoDevError(ErrorCodes.NOT_FOUND, `There are no learnings for ${target.audience}.`);
+    const { header, rules } = parseRules(current);
+    const hits = rules.filter((entry) => entry.rule.includes(match));
+    if (hits.length === 0) throw new AutoDevError(ErrorCodes.NOT_FOUND, 'No learning matches that text.', { details: { rules: rules.map((entry) => entry.rule) } });
+    if (hits.length > 1) throw new AutoDevError(ErrorCodes.CONFLICT, 'More than one learning matches. Give a longer, more specific --match.', { details: { matches: hits.map((entry) => entry.rule) } });
+    const removed = hits[0].rule;
+    if (input.dryRun) return { dryRun: true, wouldRemove: removed, from: target.display };
+    const fileHash = write(renderRules(header, rules.filter((entry) => entry !== hits[0])));
+    await appendAudit(workspace, input.projectId, { action: 'learning.removed', outcome: 'success', details: { scope, targetPath: target.display, removedBy: input.removedBy, ruleHash: sha256(removed), fileHash } });
+    return { removed, from: target.display, remaining: rules.length - 1 };
   });
 }
 
 /**
- * A skill's learnings, if they are exactly what was recorded.
+ * A skill's or agent's learnings, if they are exactly what was recorded.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {string} skill
+ * @param {string} skill the skill's name, or the agent's when `scope` is "agent"
+ * @param {string} [scope]
  * @returns {{ state: 'absent' } | { state: 'ok', path: string, content: string } | { state: 'rejected', path: string }}
  */
-export function readSkillLearnings(workspace, skill) {
-  const content = readOrNull(path.join(workspace.skillsDir, skill, SKILL_LEARNINGS_FILE));
+export function readSkillLearnings(workspace, skill, scope = 'skill') {
+  const file = scope === 'agent' ? path.join(workspace.learningsDir, 'agents', `${skill}.md`) : path.join(workspace.skillsDir, skill, SKILL_LEARNINGS_FILE);
+  const display = scope === 'agent' ? `learnings/agents/${skill}.md` : `skills/${skill}/${SKILL_LEARNINGS_FILE}`;
+  const content = readOrNull(file);
   if (content === null) return { state: 'absent' };
-  const recorded = readJson(integrityPath(workspace), /** @type {Record<string, string>} */ ({}))[skill];
-  return recorded === sha256(content) ? { state: 'ok', path: displayTarget(skill), content } : { state: 'rejected', path: displayTarget(skill) };
+  const integrityFile = scope === 'agent' ? path.join(workspace.learningsDir, 'agents-integrity.json') : path.join(workspace.skillsDir, 'learnings-integrity.json');
+  const recorded = readJson(integrityFile, /** @type {Record<string, string>} */ ({}))[skill];
+  return recorded === sha256(content) ? { state: 'ok', path: display, content } : { state: 'rejected', path: display };
 }
 
 /**
- * Compare every skill's learnings with the integrity record.
+ * Every skill and agent that has learnings on disk or in the integrity record.
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @returns {Array<{ scope: 'skill' | 'agent', name: string }>}
+ */
+export function sharedLearningFiles(workspace) {
+  const skillRecord = readJson(path.join(workspace.skillsDir, 'learnings-integrity.json'), /** @type {Record<string, string>} */ ({}));
+  const agentRecord = readJson(path.join(workspace.learningsDir, 'agents-integrity.json'), /** @type {Record<string, string>} */ ({}));
+  const skills = namesIn(workspace.skillsDir, (entry) => (entry.isDirectory() && fs.existsSync(path.join(workspace.skillsDir, entry.name, SKILL_LEARNINGS_FILE)) ? entry.name : null));
+  const agents = namesIn(path.join(workspace.learningsDir, 'agents'), (entry) => (entry.isFile() && entry.name.endsWith('.md') ? entry.name.slice(0, -3) : null));
+  return [
+    ...[...new Set([...skills, ...Object.keys(skillRecord)])].sort().map((name) => ({ scope: /** @type {'skill'} */ ('skill'), name })),
+    ...[...new Set([...agents, ...Object.keys(agentRecord)])].sort().map((name) => ({ scope: /** @type {'agent'} */ ('agent'), name })),
+  ];
+}
+
+/**
+ * Compare every skill's and agent's learnings with the integrity record.
  * @param {import('../core/workspace.js').Workspace} workspace
  */
 export function verifySkillLearnings(workspace) {
-  const integrity = readJson(integrityPath(workspace), /** @type {Record<string, string>} */ ({}));
   /** @type {Array<{ path: string, state: string }>} */
   const files = [];
-  const skills = fs.existsSync(workspace.skillsDir) ? fs.readdirSync(workspace.skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : [];
-  for (const skill of new Set([...skills, ...Object.keys(integrity)])) {
-    const content = readOrNull(path.join(workspace.skillsDir, skill, SKILL_LEARNINGS_FILE));
-    if (content === null && !integrity[skill]) continue;
-    files.push({ path: displayTarget(skill), state: content === null ? 'missing' : !integrity[skill] ? 'never-recorded' : integrity[skill] === sha256(content) ? 'recorded' : 'modified-outside-autodev' });
+  for (const { scope, name } of sharedLearningFiles(workspace)) {
+    const file = scope === 'agent' ? path.join(workspace.learningsDir, 'agents', `${name}.md`) : path.join(workspace.skillsDir, name, SKILL_LEARNINGS_FILE);
+    const record = readJson(scope === 'agent' ? path.join(workspace.learningsDir, 'agents-integrity.json') : path.join(workspace.skillsDir, 'learnings-integrity.json'), /** @type {Record<string, string>} */ ({}))[name];
+    const content = readOrNull(file);
+    files.push({ path: scope === 'agent' ? `learnings/agents/${name}.md` : `skills/${name}/${SKILL_LEARNINGS_FILE}`, state: content === null ? 'missing' : !record ? 'never-recorded' : record === sha256(content) ? 'recorded' : 'modified-outside-autodev' });
   }
   return { valid: files.every((file) => file.state === 'recorded'), files };
 }

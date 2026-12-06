@@ -190,7 +190,7 @@
       "additionalProperties": false,
       "properties": {
         "persistence": {
-          "description": "explicit-approval-only (default): a person approves the exact text of every learning. auto-save: learnings an agent proposes are saved without review; a person can list and remove them. Only a person can set this.",
+          "description": "auto-save (default): learnings an agent proposes are saved without review; a person can list and remove them. explicit-approval-only: a person approves the exact text of every learning. Only a person can set this.",
           "enum": ["explicit-approval-only", "auto-save"]
         }
       }

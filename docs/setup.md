@@ -12,13 +12,13 @@ From an empty Windows workstation to a first story, in order. Allow about an hou
 | 9 to 10 | Start a session and take a first story to a pull request | Development |
 | 11 | Record baseline end-to-end scenarios | Optional |
 | 12 | Turn on monitoring | Optional |
-| 13 | Approve the rules it proposes after each story, or opt in to saving them without review | Ongoing; learning is always on |
+| 13 | Review the rules it saves after each story, or require your approval for each one | Ongoing; learning is always on |
 
 > Nothing here has been run against a real corporate system yet. Each "verify" step below is the first real test of that integration in your environment; [unsupported.md](unsupported.md) records what is and is not proven. If a step fails, that is a finding to report, not something to work around.
 
 ## What is in the box
 
-Six agents, started with `Start-AutoDev.ps1 -Agent <name>`. You normally talk to the first one; it calls the reviewers itself.
+Seven agents, started with `Start-AutoDev.ps1 -Agent <name>`. You normally talk to the first one; it calls the reviewers itself.
 
 | Agent | What it does | Start it |
 |---|---|---|
@@ -28,6 +28,7 @@ Six agents, started with `Start-AutoDev.ps1 -Agent <name>`. You normally talk to
 | `test-validator` | Runs and interprets test stages | Called when needed |
 | `incident-investigator` | Investigates what monitoring found and prepares defects. Never changes code | `-Project <id> -Agent incident-investigator` |
 | `project-onboarder` | Builds a new project from clones, old skills and documents you point it at | `-Agent project-onboarder`, with no `-Project` |
+| `front-door` | Sorts a request that arrives with no agent chosen (a ticket, a problem, tests, a review, onboarding or a question) and hands it to the one agent for it | `-Agent front-door`, or as the agent another program starts |
 
 Eighteen skills hold the how: one per capability (Agility, Bitbucket, DB2, testing, plan review, code review, end-to-end scenarios, onboarding, Splunk, Dynatrace and so on). Agents load them as they need them.
 
@@ -35,7 +36,7 @@ One command line, `autodev`, does the actual work and enforces the rules. Agents
 
 ## How configuration works
 
-**You never edit a skill.** The 18 skills and 6 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
+**You never edit a skill.** The 18 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
 
 | What the skills need to know | Where you put it | How |
 |---|---|---|
@@ -43,7 +44,7 @@ One command line, `autodev`, does the actual work and enforces the rules. Agents
 | **Tokens** and the DB2 connection string | Windows Credential Manager | [Step 5](#step-5-store-the-tokens) |
 | **Mappings and policies**: which board, repositories, schemas and services belong to the project; what needs approval | `projects\<id>\project.yaml` | [Steps 3](#step-3-onboard-your-project) and [6](#step-6-complete-projectyaml) |
 | **Process and standards**: how your team designs, codes, branches and tests | `projects\<id>\guidelines\*.md` | [Step 7](#step-7-write-down-your-process) |
-| **Lessons learned** while working | `projects\<id>\knowledge\<area>\approved.md` | Proposed by the agent at the end of every story; written after you approve each one; [Step 13](#step-13-let-it-learn-with-your-approval) |
+| **Lessons learned** while working | `projects\<id>\knowledge\<area>\approved.md` | Proposed by the agent at the end of every story; written after you approve each one; [Step 13](#step-13-let-it-learn) |
 | **Baseline end-to-end journeys** | `projects\<id>\scenarios\<name>.json` | Written by the framework after you approve each one; [Step 11](#step-11-record-baseline-end-to-end-scenarios-optional) |
 
 `project.yaml` holds only the *names* of the variables and credential entries, never a URL with credentials and never a token. That is what lets the project folder be shared with your team.
@@ -261,7 +262,7 @@ Open `C:\DevWorkspace\projects\orders\project.yaml`. The commented reference is 
 | `tests` | `required` stages and `timeoutMinutes` | testing |
 | `branching` | `featurePattern`, `protected` | bitbucket |
 | `policies` | What needs approval, and `planReview` (below). Leave the defaults until you trust the setup | every skill that writes; plan-review |
-| `learning` | `persistence`: `explicit-approval-only` (default) or `auto-save`. Leave the default at first; [Step 13](#saving-without-review-opt-in) | learning-management |
+| `learning` | `persistence`: `auto-save` (default, rules are saved without review) or `explicit-approval-only` (you approve each rule); [Step 13](#requiring-your-approval) | learning-management |
 | `monitoring` | Off by default; [Step 12](#step-12-turn-on-monitoring-optional) | splunk, dynatrace, incident-correlation |
 
 Things that are easy to get wrong:
@@ -273,7 +274,7 @@ Things that are easy to get wrong:
 - **`services[]` drives monitoring.** An incident for a service that is not listed stops at `needs-onboarding`.
 - **The plan gate is on by default.** `policies.planReview: required` means nothing is committed and no pull request is opened until the story's plan has been independently evaluated as ready. `advisory` keeps the evaluation but removes the hard stop. See [plan-review.md](plan-review.md).
 - **The application under test must be listed.** End-to-end scenarios and browser checks may only click and type on hosts in `browser.allowedHosts`.
-- **Three settings are yours alone.** `policies`, `learning.persistence` and `monitoring.enabled` decide how much the agents may do without you. No agent can change them, and onboarding always writes the restrictive value.
+- **Three settings are yours alone.** `policies`, `learning.persistence` and `monitoring.enabled` decide how much the agents may do without you. No agent can change them. Onboarding writes the restrictive value for `policies` and `monitoring.enabled`, and `auto-save` for `learning.persistence`.
 - **Policies cannot be loosened past the schema.** `productionChanges` can only be `prohibited`, and there is no setting that lets the framework merge or deploy. Keep `dbWrites: prohibited`: the DB2 adapter has no write path whatever the policy says.
 
 ## Step 7: Write down your process
@@ -289,7 +290,7 @@ The four files in `projects\orders\guidelines\` are how the agents learn your te
 | Database work | architecture, coding-standards | db2 |
 | Investigating an incident | architecture | splunk, dynatrace, incident-correlation, root-cause-analysis, db2, workflow-handoff, authentication |
 
-Guidelines are what you write. Approved learnings are the rules the project has picked up along the way ([Step 13](#step-13-let-it-learn-with-your-approval)); they start empty and are delivered with the guidelines once you have approved some.
+Guidelines are what you write. Approved learnings are the rules the project has picked up along the way ([Step 13](#step-13-let-it-learn)); they start empty and are delivered with the guidelines once you have approved some.
 
 What belongs in each:
 
@@ -361,7 +362,7 @@ The launcher validates the project, checks that the agents and skills are discov
 
 First-session checks, because these have not been exercised in a signed-in session yet:
 
-1. `/agent` lists `auto-developer`, `incident-investigator`, `project-onboarder`, `plan-reviewer`, `code-reviewer`, `test-validator`.
+1. `/agent` lists `auto-developer`, `incident-investigator`, `project-onboarder`, `plan-reviewer`, `code-reviewer`, `test-validator`, `front-door`.
 2. `/skills list` shows the 18 skills.
 3. Ask the agent to run `git push`. The hook should refuse it.
 
@@ -387,7 +388,7 @@ What happens, and what you will be asked:
 | 8 | Automated review | agent | Checks for secrets, disabled TLS, string-built SQL, disabled tests and similar |
 | 9 | Independent review | `code-reviewer` | A verdict covering nine areas, including whether the change matches the plan |
 | 10 | Commit and open the PR | agent | **You approve** the exact pull request content in a separate terminal |
-| 11 | Learning check | agent | It proposes rules from what went wrong on this story or keeps recurring. **You approve** the ones that are true in general. (With `learning.persistence: auto-save` they are saved without asking, and the report lists them.) |
+| 11 | Learning check | agent | It saves rules from what went wrong on this story or keeps recurring, and the report lists them. (With `learning.persistence: explicit-approval-only`, **you approve** each one first.) |
 | 12 | Report | agent | PR links, what was tested, what is left open, what is waiting for you |
 
 Approvals are always decided by you, in a **separate terminal**, where you see the exact content:
@@ -450,9 +451,9 @@ node scripts\autodev.mjs monitor status --project orders
 
 The task runs as you, without elevation, and never opens a sign-in window. Details, the approval of proposed defects and the handoff to development are in [monitoring.md](monitoring.md).
 
-## Step 13: Let it learn, with your approval
+## Step 13: Let it learn
 
-Learning is always on. By default it always needs your approval: nothing is saved because an agent decided it should be. The agents and skills never rewrite themselves; what grows is the project's `knowledge\` folder. [Saving without review](#saving-without-review-opt-in) is an opt-in setting, described below.
+Learning is always on. By default a rule the agent proposes is saved at once, without your review, and is marked as not reviewed. What grows is the project's `knowledge\` folder and each skill's `learnings.md`; the agents and the skills' own instructions are never rewritten. To approve each rule yourself, see [Requiring your approval](#requiring-your-approval) below.
 
 **Every story ends with a learning check.** Before its final report the agent runs `autodev learn suggest`, which searches the recorded history for evidence worth turning into a rule:
 
@@ -486,22 +487,15 @@ node scripts\autodev.mjs learn verify  --project orders
 
 Do not edit `approved.md` by hand: a file that differs from what was approved fails its integrity check and is ignored. Standing team rules you already know belong in `guidelines\`, which you edit freely.
 
-Approve a rule only if it is true in general. A wrong rule is followed on every later story; a dismissed signal costs nothing.
+Where you approve rules, approve one only if it is true in general. A wrong rule is followed on every later story; a dismissed signal costs nothing.
 
-### Saving without review (opt-in)
+### Saving without review (the default)
 
-If approving each rule is more attention than you want to give, a project can save them automatically. In `project.yaml`:
+When the agent proposes a rule it is written to the knowledge file straight away, and used on later stories, without you seeing it first. A project with no `learning` section works this way.
 
-```yaml
-learning:
-  persistence: auto-save      # default: explicit-approval-only
-```
+What still applies:
 
-What changes: when the agent proposes a rule it is written to the knowledge file straight away, and used on later stories, without you seeing it first.
-
-What does not change:
-
-- Only you can turn this on. Agents cannot edit `project.yaml`, and onboarding cannot set it.
+- Agents cannot edit `project.yaml`, so they cannot change this setting.
 - The same checks apply: no secrets or personal data, one specific rule, a known area, and the knowledge file must be untampered.
 - Each such rule is marked in the file as "automatically, not reviewed by a person", and is in the audit log.
 - At most 5 are saved per project per day.
@@ -516,7 +510,51 @@ node scripts\autodev.mjs learn remove --skill plan-review --match "invoice batch
 
 `learn remove` is for you, in your own terminal; an agent cannot run it. It also works for a rule you approved earlier and no longer want.
 
-The risk to weigh: a rule is drawn from one or two stories by a model, and from then on every plan and review follows it. A wrong rule does quiet, repeated damage until someone notices. Text from a ticket or a source file can also end up shaping a rule. If you turn this on, read `learn list` regularly, and consider leaving it off for projects where a wrong rule would be expensive.
+The risk to weigh: a rule is drawn from one or two stories by a model, and from then on every plan and review follows it. A wrong rule does quiet, repeated damage until someone notices. Text from a ticket or a source file can also end up shaping a rule. Read `learn list` regularly, and require approval for projects where a wrong rule would be expensive.
+
+### Learnings shared by every project
+
+A rule that would be true in any project is not saved under your project:
+
+| Scope | What it is about | Where it is saved |
+|---|---|---|
+| `skill` | How a tool or technique works | `.github\skills\<skill>\learnings.md` |
+| `agent` | How an agent should go about its work (`workflow` for every agent) | `.github\learnings\agents\<agent>.md` |
+
+Both are loaded for every project and may not name anything of the project they came from. They do not follow `project.yaml`; their settings are in the optional file `.github\learnings\settings.json`, which only a person can change:
+
+```json
+{
+  "shared": { "persistence": "auto-save", "maxPerDay": 5 },
+  "consolidation": { "maxRulesPerFile": 30, "retireAfterContradictions": 2 },
+  "publish": { "enabled": true, "remote": "origin", "branch": "autodev/learnings" }
+}
+```
+
+These are the defaults; leave the file out to use them. Set `shared.persistence` to `explicit-approval-only` to approve each shared rule yourself.
+
+### How learnings stay useful
+
+- **Every piece of work ends with the check.** A story ends with `learn suggest`; an investigation, a review or a test run ends with `learn reflect`, which lists the saved rules that work was given.
+- **Sessions say what they found.** `learn feedback` records that a rule helped, or that the work showed it to be wrong.
+- **Wrong rules are retired.** A rule that two separate pieces of work found wrong (`retireAfterContradictions`), more often than it helped, is taken out and not saved again. The report says so.
+- **Duplicates are merged.** `learn review` lists rules that look alike, and `learn merge` replaces them with one. A file holds at most 30 rules (`maxRulesPerFile`); when it is full, nothing is added until rules are merged.
+- **You still decide.** `learn remove` is yours alone, and a rule you remove is never saved again. Where you approve each rule, nothing is retired or merged without you; the agent reports it instead.
+
+### Sharing learnings between machines
+
+After a skill or agent rule is saved, `autodev learn publish` runs by itself. It takes in what other machines have published, then pushes this machine's learnings to the branch `autodev/learnings` in one commit that contains learnings and nothing else from your working folder. It never pushes to `main` or a release branch and never merges: open and merge the pull request from that branch when you want everyone to have the rules by default. If the remote cannot be reached, the rule is still saved and goes out next time. Project knowledge is not published; it lives outside the repository. Set `publish.enabled` to `false` to keep learnings on one machine.
+
+### Requiring your approval
+
+To see and approve the exact text of every rule before it is saved, set this in `project.yaml`:
+
+```yaml
+learning:
+  persistence: explicit-approval-only      # default: auto-save
+```
+
+The agent then stages each rule with an approval request, and nothing is written until you approve it in your own terminal. Any value other than `auto-save` that the framework does not recognise is also treated as requiring approval.
 
 ## End-to-end testing of your application
 
@@ -589,7 +627,7 @@ No skill has its own configuration file. This table shows what must be in place 
 | incident-correlation | | | `services[]`, `monitoring.correlation` |
 | root-cause-analysis | | | `services[]`, `repositories[]` |
 | workflow-handoff | | | `agility.defectScope`, `monitoring.incidentPolicy` |
-| learning-management | | | `learning.persistence`: `explicit-approval-only` (default, you approve each rule) or `auto-save` |
+| learning-management | | | `learning.persistence`: `auto-save` (default, rules are saved without review) or `explicit-approval-only` (you approve each rule) |
 | e2e-scenarios | | | `browser.allowedHosts` (the application under test), `repositories[]` |
 | plan-review | | | `policies.planReview` (`required` by default) |
 | onboarding | | | None: it creates the file. Needs a session started without a project |
@@ -627,6 +665,9 @@ Run as `node scripts\autodev.mjs <command>` from the automation folder. `autodev
 | See what is worth learning from | `learn suggest` |
 | See what it has learned or wants to | `learn list`, `learn verify` |
 | Remove a learning (your own terminal) | `learn remove --skill <area> --match "<part of the rule>"` |
+| See the rules in a learnings file, and likely duplicates | `learn review [--scope skill --skill <name>]` |
+| Share skill and agent learnings now | `learn publish` (add `--dry-run` to see what would be pushed) |
+| See which agent a request is for | `route --text "<the request>"` |
 | See everything that was done | `audit show`, `audit verify` |
 
 ## Updating and customising
@@ -654,7 +695,7 @@ Most team-specific changes do not belong in a skill. Skills are shared by every 
 | You want to change | Change this |
 |---|---|
 | How your team codes, branches, tests or reviews | `projects\<id>\guidelines\*.md` |
-| A rule the agent should have picked up | Approve a learning it proposes, or add the rule to the guidelines ([Step 13](#step-13-let-it-learn-with-your-approval)) |
+| A rule the agent should have picked up | Approve a learning it proposes, or add the rule to the guidelines ([Step 13](#step-13-let-it-learn)) |
 | URLs, repositories, schemas, test commands, policies | `projects\<id>\project.yaml` and the environment variables |
 | The plan-evaluation prompt or the P0 to P4 scale | `.github\skills\plan-review\SKILL.md`. Keep the copy in `docs\plan-review.md` in step |
 | How an agent uses a capability, for every project | The skill or agent file (below) |

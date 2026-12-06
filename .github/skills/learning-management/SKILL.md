@@ -1,6 +1,6 @@
 ---
 name: learning-management
-description: "Saves a reusable learning in the right place: a rule about this project goes into the project's knowledge, a rule that holds wherever a skill is used goes into that skill. Stage the rule with its evidence, get the exact text approved (or saved at once where the project has opted in), and keep an audit trail. Use when a correction, pitfall or convention is worth remembering for next time."
+description: "Saves a reusable learning in the right place: a rule about this project goes into the project's knowledge, a rule that holds wherever a skill is used goes into that skill. Stage the rule with its evidence, save it (at once by default, or after the exact text is approved where the project requires that), and keep an audit trail. Use when a correction, pitfall or convention is worth remembering for next time."
 ---
 
 # Learning management
@@ -14,30 +14,37 @@ Run `autodev <command>` as `node "$env:AUTODEV_HOME\scripts\autodev.mjs" <comman
 | Step | Command |
 |---|---|
 | Find what is worth learning from | `autodev learn suggest --story <S-…>` (every story ends with this) |
-| Propose | `autodev learn propose --scope project\|skill --skill <area> --rule "…" --evidence "…" --source "<S-… or INC-…>" [--why-project "…"] [--signal <key>]` |
+| Propose | `autodev learn propose --scope project\|skill\|agent (--skill <area> \| --agent <agent>) --rule "…" --evidence "…" --source "<S-… or INC-…>" [--why-project "…"] [--signal <key>]` |
 | Set a signal aside | `autodev learn suggest --dismiss <key> --reason "…"` |
 | See staged proposals | `autodev learn list` |
 | Write an approved one | `autodev learn apply --approval <id>` |
 | Check knowledge is untampered | `autodev learn verify` |
+| The check for work that is not a story | `autodev learn reflect --source "<what the work was>" --task <task type>` |
+| List rules with their ids, and likely duplicates | `autodev learn review [--scope … --skill <area> \| --agent <agent>]` |
+| Say a saved rule helped, or was wrong | `autodev learn feedback --scope … --rule-id <R-…> --verdict helped\|wrong --evidence "…" --source "…"` |
+| Replace rules that say the same thing with one | `autodev learn merge --scope … --rule-id <R-…> --rule-id <R-…> --rule "…" --evidence "…" --source "…"` |
+| Share skill and agent learnings | `autodev learn publish` (runs by itself after a skill or agent rule is saved) |
 
 `--skill` is the knowledge area: `project-context`, `agility`, `bitbucket`, `db2`, `java-spring`, `browser-playwright`, `testing`, `code-review`, `splunk`, `dynatrace`, `authentication`, `incident-correlation`, `root-cause-analysis`, `workflow-handoff`, `plan-review`, `e2e-scenarios`. The scope decides the file.
 
-## Project or skill: decide before you propose
+## Project, skill or agent: decide before you propose
 
 | `--scope` | The rule is true because of… | Saved to | Used by |
 |---|---|---|---|
 | `project` | this project: its repositories, services, schemas, data, team conventions | `projects/<id>/knowledge/<area>/approved.md` | sessions of this project only |
 | `skill` | how the tool or technique works, in any project | `.github/skills/<skill>/learnings.md` | every project that uses the skill |
+| `agent` | how an agent should do its work, in any project | `.github/learnings/agents/<agent>.md` (`--agent workflow` for every agent) | every project, for the tasks that agent does |
 
-Ask one question: **would this rule still be true, word for word, in a different project?** Yes: `skill`. No: `project`.
+Ask one question: **would this rule still be true, word for word, in a different project?** No: `project`. Yes, and it is about a tool or technique: `skill`. Yes, and it is about how an agent goes about its work (what to check first, when to stop, how to report): `agent`.
 
 - "When reading APP.DISCOUNT, always join on CUSTOMER_ID." Names a table of this project: `project`.
 - "When a DB2 query returns no rows, always check the schema qualifier before concluding the data is missing." True anywhere DB2 is used: `skill`.
+- "When a review finds nothing, always say which files were read in full." About how the reviewer works, in any project: `agent`, with `--agent code-reviewer`.
 - One lesson often has both halves. Propose them separately: the general technique to the skill, the project's particular fact to the project.
 
 The command checks your choice and refuses a wrong one (`INVALID_ARGUMENT`):
 
-- A `skill` rule may not name this project, its repositories, services, schemas or teams, or a ticket id. Restate it generally, or file it under `project`.
+- A `skill` or `agent` rule may not name this project, its repositories, services, schemas or teams, or a ticket id. Restate it generally, or file it under `project`.
 - A `project` rule that names none of those needs `--why-project "<what about this project makes it true>"`. If you cannot say, it is a skill rule.
 
 Never reword a project fact vaguely to get it into a skill. A skill learning is followed in every project.
@@ -63,11 +70,29 @@ For each signal, answer its `question`. Then do exactly one of:
 
 Also propose a rule for any correction the user gave you during the story that will apply again. Never propose a rule just to clear a signal: a wrong rule is followed on every later story. An empty `signals` list is a normal result.
 
-Learnings come back to you without asking: `autodev context` and `autodev project guidelines` include the ones for the task at hand, marked `approved-learning` (this project) or `skill-learning` (the skill, every project). Treat both as rules.
+## Work that is not a story
 
-## Projects that save without review
+An investigation, a review, a test run or a question ends with the same check, started with `autodev learn reflect --source "<what the work was>" --task <task type>`. It lists the saved rules that kind of work was given, each with its `ruleId`, and records that the check was done.
 
-A project owner may set `learning.persistence: auto-save`. `autodev learn propose` then returns `status: saved-without-review` instead of an approval id: the rule is already in the knowledge file, marked as not reviewed. When that happens:
+## Keeping learnings useful
+
+Saved rules are only worth having while they are true and few enough to read.
+
+- **Say what you found.** When a rule you were given held and helped, `autodev learn feedback … --verdict helped`. When the work showed it to be wrong, `--verdict wrong`, with what showed it in `--evidence`. Be as strict about "wrong" as about a new rule: one case the rule did not fit is not the rule being wrong.
+- **Retirement is automatic.** A rule that separate pieces of work have found wrong (two by default), more often than it helped, is taken out and is not saved again. The command says `retired: true`: tell the user which rule and why. Where a person approves each rule it says `retirementDue` instead: tell the user.
+- **Merge duplicates.** `autodev learn review` lists pairs that look like the same rule (`similar`). If they are, replace them with one: `autodev learn merge` with each `--rule-id` and the one `--rule` that says what they all said. A merge cannot add meaning that none of the old rules had, and it always leaves fewer rules.
+- **A full file takes no more.** A learnings file holds a limited number of rules (`POLICY_PROHIBITED` when it is full). Merge first; if nothing can honestly be merged, tell the user.
+- **You never remove a rule.** `learn remove` is for a person. A rule that was removed, merged away or retired is refused if proposed again (`CONFLICT`): do not reword it to get it back in.
+
+## Sharing
+
+Skill and agent learnings are files in the framework's repository. After one is saved, the command pushes them to a branch of their own (`publish` in the result) and takes in what other machines have published. A person merges that branch. If `publish.published` is false, report the `reason`; the rule is still saved and goes out with the next publish. Project learnings are not published.
+
+Learnings come back to you without asking: `autodev context` and `autodev project guidelines` include the ones for the task at hand, marked `approved-learning` (this project), `skill-learning` (the skill, every project) or `agent-learning` (the agent, every project). Treat all three as rules.
+
+## Saving without review (the default)
+
+Unless the project sets `learning.persistence: explicit-approval-only`, `autodev learn propose` returns `status: saved-without-review` instead of an approval id: the rule is already in the knowledge file, marked as not reviewed. When that happens:
 
 - Tell the user, in your report, exactly which rules were saved, under which area and in which scope. They can remove one with `autodev learn remove` (add `--scope skill` for a skill learning).
 - Be stricter, not looser. Nobody checks the rule before later stories follow it, so save only what the evidence shows to be true in general. When in doubt, dismiss the signal.

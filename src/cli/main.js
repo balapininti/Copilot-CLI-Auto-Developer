@@ -67,6 +67,8 @@ const OPTIONS = {
   rule: { type: 'string' },
   evidence: { type: 'string', multiple: true },
   'why-project': { type: 'string' },
+  agent: { type: 'string' },
+  'rule-id': { type: 'string', multiple: true },
   source: { type: 'string', multiple: true },
   incident: { type: 'string' },
   classification: { type: 'string' },
