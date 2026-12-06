@@ -620,7 +620,7 @@ In `project.yaml`:
 ```yaml
 legacy:
   enabled: true
-  skill: pcom                      # the name of your terminal-emulator skill
+  skill: pcom-mainframe            # the name of your terminal-emulator skill
   libraries:
     - dataset: PROD.ORDERS.COBOL
       holds: cobol
@@ -633,6 +633,8 @@ legacy:
 ```
 
 Only you can set this; agents cannot edit `project.yaml`. Your terminal skill must be where Copilot finds skills: `.github\skills` of the automation folder, or `~\.copilot\skills`.
+
+Your terminal skill must be able to read a whole source member out as a text file. A skill that only replays reviewed workflows and reads fixed fields from a screen cannot do that yet: it needs an approved workflow (or a script) that opens a member, pages through it and writes the lines to the file it is given. Until it has one, the agent stops at the fetch step and tells you.
 
 How it works on a story:
 

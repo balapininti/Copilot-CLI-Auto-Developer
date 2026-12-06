@@ -115,7 +115,7 @@ documentation:
 # Off unless you list the libraries. The members are fetched with your own terminal-emulator skill.
 legacy:
   enabled: false
-  skill: pcom
+  skill: pcom-mainframe
   libraries: []
   #  - dataset: PROD.ORDERS.COBOL
   #    holds: cobol

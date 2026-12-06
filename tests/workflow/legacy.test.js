@@ -36,7 +36,7 @@ const COBOL = [
 ].join('\n');
 const COPYBOOK = '000100 01  ORD-REC.\n000200     05  ORD-ID        PIC 9(9).\n000300     COPY ORDKEYS.\n';
 const JCL = "//ORDNIGHT JOB (ACCT),'NIGHTLY'\n//* EXEC PGM=NOTTHIS\n//STEP1    EXEC PGM=ORDCALC\n//STEPLIB  DD DSN=PROD.ORDERS.LOADLIB,DISP=SHR\n//STEP2    EXEC ORDPROC,PARM='X'\n//STEP3    EXEC PGM=IKJEFT01\n//SYSTSIN  DD *\n  RUN PROGRAM(ORDDB2) PLAN(ORDPLAN)\n/*\n";
-const legacy = { enabled: true, skill: 'pcom', maxMembersPerDay: 4, libraries: [{ dataset: 'PROD.ORDERS.COBOL', holds: 'cobol' }, { dataset: 'PROD.ORDERS.COPYLIB', holds: 'copybook' }, { dataset: 'PROD.ORDERS.JCL', holds: 'jcl' }] };
+const legacy = { enabled: true, skill: 'pcom-mainframe', maxMembersPerDay: 4, libraries: [{ dataset: 'PROD.ORDERS.COBOL', holds: 'cobol' }, { dataset: 'PROD.ORDERS.COPYLIB', holds: 'copybook' }, { dataset: 'PROD.ORDERS.JCL', holds: 'jcl' }] };
 
 describe('legacy code: what a member refers to', () => {
   test('a COBOL program: copybooks, static and CICS calls, map sets, tables; comments and supplied names are not members', () => {
@@ -88,7 +88,7 @@ describe('legacy code: the local copy', () => {
 
   test('it is off unless a person lists the libraries, and a library name is checked', async () => {
     const off = parseManifest('id: p\n').manifest;
-    assert.deepEqual(off.legacy, { enabled: false, skill: 'pcom', fetchCommand: null, maxMembersPerDay: 200, libraries: [] });
+    assert.deepEqual(off.legacy, { enabled: false, skill: 'pcom-mainframe', fetchCommand: null, maxMembersPerDay: 200, libraries: [] });
     await expectCode(() => openInbox(ws.workspace, P, off), 'NOT_CONFIGURED');
     assert.throws(() => parseManifest('id: p\nlegacy:\n  enabled: true\n  libraries:\n    - dataset: "../../etc"\n'));
     assert.throws(() => parseManifest('id: p\nlegacy:\n  enabled: true\n  anything: else\n'));
@@ -183,7 +183,7 @@ describe('legacy code: the local copy', () => {
     };
     assert.deepEqual([(await run(['legacy', 'status'])).data.enabled, (await run(['legacy', 'status'])).data.held], [true, 0]);
     const inbox = await run(['legacy', 'inbox']);
-    assert.equal(inbox.data.skill, 'pcom');
+    assert.equal(inbox.data.skill, 'pcom-mainframe');
     fs.writeFileSync(path.join(inbox.data.inbox, 'PROD.ORDERS.COBOL', 'ORDCALC'), COBOL);
     const imported = await run(['legacy', 'import', '--story', 's-01001']);
     assert.equal(imported.data.imported.length, 1, JSON.stringify(imported));
