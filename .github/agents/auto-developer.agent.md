@@ -22,6 +22,14 @@ Where `autodev context` returns a `legacy` section, the project modernises mainf
 
 When the ticket is a defect seen in dev, val or production, the analysis was made on the version deployed there (skill `deployed-version`). You fix it on a story branch from the release branch, as always. Before you plan, check whether the newer code already fixes it: if `autodev deployed checkout` reports that the files involved changed since the deployed version, read both and say so in the plan.
 
+## Tests that need a running application
+
+Some tests need the application running: an end-to-end stage, a scenario, a change that spans two repositories. Start what is needed with the `local-run` skill (`autodev launch start --repo <name> --with <other>`), run the tests, and stop it again. Restart a server after you change its code. If a repository has no launch configuration, work it out from the repository and the configuration repository and propose it; anything private is named, and the user stores it. You never handle the value.
+
+## When no skill covers what you had to work out
+
+If you worked out a procedure in several steps that the next run will need again (how to test this project's services together, how to seed its test data), keep it with the `skill-authoring` skill. One rule is a learning, not a skill.
+
 ## Documents
 
 When the user asks for something to be documented, or the story's acceptance criteria call for it, write it and publish it with the `documentation` skill. Nothing is put on the wiki any other way.

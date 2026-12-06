@@ -67,7 +67,7 @@ export function applyDefaults(manifest) {
   m.observability = { ...m.observability };
   m.browser = { preferred: 'msedge', chromiumFallback: 'allowed-only-if-approved', allowedHosts: [], ...m.browser };
   m.branching = { featurePattern: 'feature/{storyId}-{slug}', protected: ['main', 'master', 'develop', 'release/*'], ...m.branching };
-  m.tests = { required: ['compile', 'unit'], timeoutMinutes: 30, ...m.tests };
+  m.tests = { required: ['compile', 'unit'], timeoutMinutes: 30, authSkill: null, ...m.tests };
   m.guidelines = m.guidelines ?? [];
   // Saving without review is the default. Any other value that is present, including a
   // misspelt one, falls to the approval-gated mode.
@@ -81,6 +81,8 @@ export function applyDefaults(manifest) {
     dbWrites: 'prohibited',
     planReview: 'required',
     publishDocs: 'approval-required',
+    launchConfig: 'approval-required',
+    createSkill: 'allowed',
     ...m.policies,
     productionChanges: 'prohibited',
   };
@@ -251,7 +253,16 @@ export function parseManifest(text, options = {}) {
     });
   }
   // Checked after the shape, so an unknown field is reported as exactly that.
-  if (containsSecret(text)) {
+  // launch.secrets maps a variable such as DB_PASSWORD to the NAME of a stored secret (the schema allows only a name),
+  // so those pairs are not secrets. They are taken out before the scan; everything else, comments included, is scanned.
+  let scanned = text;
+  for (const repo of Array.isArray(raw.repositories) ? raw.repositories : []) {
+    for (const [variable, name] of Object.entries(repo?.launch?.secrets ?? {})) {
+      const escape = (/** @type {string} */ value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      scanned = scanned.replace(new RegExp(`(["']?)${escape(variable)}\\1\\s*:\\s*(["']?)${escape(String(name))}\\2`, 'g'), '');
+    }
+  }
+  if (containsSecret(scanned)) {
     throw new AutoDevError(
       ErrorCodes.CONFIG_INVALID,
       `${source} appears to contain a secret. Manifests hold the names of environment variables or credential entries, never their values.`,

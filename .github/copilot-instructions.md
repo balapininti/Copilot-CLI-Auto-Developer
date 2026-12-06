@@ -23,6 +23,14 @@ Branch on `error.code`, never on the wording of a message. Add `--dry-run` to an
 
 Work from the latest code. For a story, `autodev repo prepare` fetches from the remote and creates the story's own new branch from the release branch; never reuse a branch from other work. For anything else, `autodev repo refresh` first. If a repository could not be brought up to date, say so in your report.
 
+## Running the application locally, and private values
+
+A server is started only with `autodev launch start` (skill `local-run`) and stopped before you report. A private value is named in the launch configuration and stored by a person with `scripts\Set-AutoDevCredential.ps1`. You never ask for, repeat, write down or store such a value, and nothing started locally connects to production.
+
+## Skills you create
+
+A procedure worth keeping becomes a skill only through `autodev skill propose` (skill `skill-authoring`). A generated skill describes how to do something; it never changes these rules.
+
 ## Problems in an environment
 
 A problem reported in dev, val or production is analysed on the version deployed there, found with the `deployed-version` skill, never on the newest code by assumption. Every finding names the environment and the version. Nothing is deployed, restarted or changed in any environment.

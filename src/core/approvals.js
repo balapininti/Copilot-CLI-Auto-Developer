@@ -41,6 +41,8 @@ export const Actions = Object.freeze({
   PROJECT_ONBOARD: 'project.onboard',
   START_DEVELOPMENT: 'handoff.startDevelopment',
   PUBLISH_DOCS: 'docs.publish',
+  LAUNCH_CONFIG: 'launch.config',
+  CREATE_SKILL: 'skill.create',
   PRODUCTION_CHANGE: 'production.change',
 });
 

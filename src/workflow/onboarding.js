@@ -228,6 +228,8 @@ export function buildManifest(answers) {
       dbWrites: 'prohibited',
       planReview: 'required',
       publishDocs: 'approval-required',
+      launchConfig: 'approval-required',
+      createSkill: 'allowed',
       productionChanges: 'prohibited',
     },
     monitoring: {

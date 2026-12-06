@@ -21,6 +21,7 @@ import { resolveWorkspace } from '../core/workspace.js';
 import { integrationCommands } from './commands/integrations.js';
 import { deployedCommands } from './commands/deployed.js';
 import { legacyCommands } from './commands/legacy.js';
+import { localRunCommands } from './commands/localrun.js';
 import { monitoringCommands } from './commands/monitoring.js';
 import { projectCommands } from './commands/project.js';
 import { assistCommands } from './commands/assist.js';
@@ -71,6 +72,7 @@ const OPTIONS = {
   'why-project': { type: 'string' },
   agent: { type: 'string' },
   library: { type: 'string' },
+  with: { type: 'string', multiple: true },
   environment: { type: 'string' },
   version: { type: 'string' },
   kind: { type: 'string' },
@@ -132,7 +134,7 @@ const OPTIONS = {
  */
 
 /** @type {Record<string, Command>} */
-export const COMMANDS = { ...projectCommands, ...integrationCommands, ...monitoringCommands, ...scenarioCommands, ...assistCommands, ...legacyCommands, ...deployedCommands };
+export const COMMANDS = { ...projectCommands, ...integrationCommands, ...monitoringCommands, ...scenarioCommands, ...assistCommands, ...legacyCommands, ...deployedCommands, ...localRunCommands };
 
 function helpText() {
   const names = Object.keys(COMMANDS).sort();

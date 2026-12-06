@@ -101,7 +101,31 @@
           "defaultReleaseBranch": { "$ref": "#/definitions/nullableString" },
           "type": { "enum": ["java-spring", "ui", "other", null] },
           "schemas": { "$ref": "#/definitions/stringList" },
-          "tests": { "$ref": "#/definitions/testCommands" }
+          "tests": { "$ref": "#/definitions/testCommands" },
+          "launch": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["command", "ready"],
+            "description": "How this repository is started on the developer's machine for tests that need a live server.",
+            "properties": {
+              "command": { "type": "array", "minItems": 1, "maxItems": 40, "items": { "type": "string", "minLength": 1 }, "description": "A program and its arguments, started without a shell in the repository." },
+              "cwd": { "type": "string", "description": "A folder inside the repository. Default: its root." },
+              "env": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] }, "description": "Plain values. {repo:<name>} becomes the local folder of another repository, such as the configuration repository." },
+              "secrets": { "type": "object", "additionalProperties": { "$ref": "#/definitions/secretName" }, "description": "Environment variable -> NAME of a secret in the credential store. Never a value." },
+              "ready": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "url": { "type": "string", "pattern": "^https?://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?(/.*)?$" },
+                  "port": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+                  "timeoutSeconds": { "type": "integer", "minimum": 5, "maximum": 900 }
+                }
+              },
+              "dependsOn": { "$ref": "#/definitions/stringList" },
+              "stopTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 120 },
+              "description": { "type": "string" }
+            }
+          }
         }
       }
     },
@@ -182,7 +206,8 @@
           "type": "array",
           "items": { "enum": ["compile", "static", "unit", "integration", "contract", "regression", "e2e"] }
         },
-        "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 240 }
+        "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 240 },
+        "authSkill": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "description": "The team's own skill that produces a token (a JWT, for instance) for calling the application in tests." }
       }
     },
     "guidelines": { "$ref": "#/definitions/stringList" },
@@ -297,6 +322,8 @@
         "schemaChanges": { "enum": ["approval-required", "prohibited"] },
         "dbWrites": { "enum": ["approval-required", "prohibited"] },
         "publishDocs": { "$ref": "#/definitions/policy" },
+        "launchConfig": { "$ref": "#/definitions/policy", "description": "Whether an agent may record how a repository is started locally." },
+        "createSkill": { "$ref": "#/definitions/policy", "description": "Whether an agent may create a skill for this project. A skill for every project always needs a person." },
         "planReview": {
           "description": "required: no commit or pull request until the story's plan has been independently evaluated as ready. advisory: the evaluation is recorded but does not block.",
           "enum": ["required", "advisory"]

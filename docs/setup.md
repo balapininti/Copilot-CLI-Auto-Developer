@@ -30,13 +30,13 @@ Seven agents, started with `Start-AutoDev.ps1 -Agent <name>`. You normally talk 
 | `project-onboarder` | Builds a new project from clones, old skills and documents you point it at | `-Agent project-onboarder`, with no `-Project` |
 | `front-door` | Sorts a request that arrives with no agent chosen (a ticket, a problem, tests, a review, onboarding or a question) and hands it to the one agent for it | `-Agent front-door`, or as the agent another program starts |
 
-Twenty-one skills hold the how: one per capability (Agility, Bitbucket, DB2, testing, plan review, code review, end-to-end scenarios, onboarding, Splunk, Dynatrace and so on). Agents load them as they need them.
+Twenty-three skills hold the how: one per capability (Agility, Bitbucket, DB2, testing, plan review, code review, end-to-end scenarios, onboarding, Splunk, Dynatrace and so on). Agents load them as they need them.
 
 One command line, `autodev`, does the actual work and enforces the rules. Agents can only act through it.
 
 ## How configuration works
 
-**You never edit a skill.** The 21 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
+**You never edit a skill.** The 23 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
 
 | What the skills need to know | Where you put it | How |
 |---|---|---|
@@ -363,7 +363,7 @@ The launcher validates the project, checks that the agents and skills are discov
 First-session checks, because these have not been exercised in a signed-in session yet:
 
 1. `/agent` lists `auto-developer`, `incident-investigator`, `project-onboarder`, `plan-reviewer`, `code-reviewer`, `test-validator`, `front-door`.
-2. `/skills list` shows the 21 skills.
+2. `/skills list` shows the 23 skills, plus any an agent created.
 3. Ask the agent to run `git push`. The hook should refuse it.
 
 **Which model.** The framework is built so that a smaller model still gets the workflow right: the order of steps, the context for each task and the look-ups are done by commands, not left to the model. If you have access to a stronger model, the two reviewer agents are where it is worth using. [smaller-models.md](smaller-models.md) explains both, including how to run a reviewer on a different model.
@@ -556,6 +556,68 @@ learning:
 
 The agent then stages each rule with an approval request, and nothing is written until you approve it in your own terminal. Any value other than `auto-save` that the framework does not recognise is also treated as requiring approval.
 
+## Running your repositories locally for tests
+
+Some tests need the application running, sometimes several repositories at once. Tell the framework how each one starts, or let the agent work it out.
+
+```yaml
+repositories:
+  - name: config-repo
+    localPath: repos/config-repo
+  - name: gateway
+    localPath: repos/gateway
+    launch:
+      command: ["mvnw.cmd", "spring-boot:run", "-Dspring-boot.run.profiles=local"]
+      ready: { port: 8080 }
+  - name: service-api
+    localPath: repos/service-api
+    launch:
+      command: ["mvnw.cmd", "spring-boot:run", "-Dspring-boot.run.profiles=local"]
+      env:
+        SERVER_PORT: "8081"
+        SPRING_CONFIG_ADDITIONAL_LOCATION: "{repo:config-repo}/service-api/"
+      secrets:
+        DB_PASSWORD: ORDERS_LOCAL_DB       # variable the app reads: NAME of the stored value
+      ready: { url: "http://localhost:8081/actuator/health", timeoutSeconds: 180 }
+      dependsOn: [gateway]
+```
+
+- `command` is started without a shell, in the repository. `{repo:<name>}` becomes the local folder of another repository, which is how the configuration repository is handed to a service.
+- `ready` is a health address or a port on this machine; the start waits for it.
+- `dependsOn` gives the order. `autodev launch start --repo service-api` starts the gateway first; `--with <name>` adds more; `--all` starts everything configured.
+
+**Private values.** `project.yaml` holds only the name. You store the value once, in your own terminal:
+
+```powershell
+.\scripts\Set-AutoDevCredential.ps1 -Name ORDERS_LOCAL_DB
+```
+
+It goes into Windows Credential Manager under your user. When a server starts, the value is put in that one process's environment and nowhere else: not in a file, not in the state folder, not in a prompt, and it is masked in any log line the agent is shown. The agent only ever learns whether a name is stored (`autodev launch secrets`). Do not paste a value into a chat with the agent; if you do, treat it as exposed and change it.
+
+**Tokens for calling the application.** If your team has a skill that produces a token for tests (a JWT, for instance), name it and the agent uses it for calls to the servers it started:
+
+```yaml
+tests:
+  authSkill: jwt-token        # the name of your skill
+```
+
+The skill must be where Copilot finds skills. The agent is told to use the token only against local servers and never to write it into a file, a commit or a report; that is an instruction, not something the framework can enforce, so have the skill issue tokens for a test user only.
+
+**Letting the agent work it out.** If a repository has no `launch`, the agent reads its README, build file, run configurations and the configuration repository, writes a draft and proposes it. What it may propose is limited: a known build or runtime program by name (Maven, Gradle, Java, npm, Node, .NET, Python and a few more), local addresses only, no private values, and no variables that change what the runtime loads. `policies.launchConfig` decides whether you approve each proposal (`approval-required`, the default) or not (`allowed`). Anything outside those limits, such as pointing a local server at a shared dev database, is for you to write in `project.yaml`.
+
+Use a local or dev database account for this, never a production one. The framework cannot tell which database a password belongs to.
+
+## Skills the agent creates
+
+When the agent has worked out a procedure it will need again, such as how to bring this project's services up and test them together, it can keep it as a skill: `autodev skill propose`, from a draft.
+
+- A skill for one project is stored as `.github\skills\proj-<project>-<name>\` and stays on this machine (the folder is ignored by git). `policies.createSkill` is `allowed` by default; set `approval-required` to review each one, or `prohibited`.
+- A skill for every project is stored as `gen-<name>`, may not name anything of one project, and always needs your approval.
+- Every generated skill carries a notice that it grants no permission. A draft that holds a private value, or tells the reader to skip a gate, a review or an approval, or to merge or deploy, is refused. At most 15 per project and 3 a day.
+- `autodev skill list` shows them and whether each file is unchanged since it was accepted; `autodev skill remove --name <skill>` removes one.
+
+A generated skill is text the agent will follow later, written from what it read and did. The gates, the hook and the policies are code and are not affected by it, but read the first few it writes.
+
 ## Problems in dev, val or production: analysing the deployed version
 
 When someone reports a problem in an environment, the agents analyse the version that is running there, not the newest code. Grafana says which version that is.
@@ -725,6 +787,8 @@ No skill has its own configuration file. This table shows what must be in place 
 | incident-correlation | | | `services[]`, `monitoring.correlation` |
 | root-cause-analysis | | | `services[]`, `repositories[]` |
 | workflow-handoff | | | `agility.defectScope`, `monitoring.incidentPolicy` |
+| local-run | | | `repositories[].launch`, or `policies.launchConfig` so an agent may propose it; each named value stored with `Set-AutoDevCredential.ps1` |
+| skill-authoring | | | `policies.createSkill` (`allowed` by default) |
 | deployed-version | | | `deployments.environments`; for the lookup, `deployments.grafana` and a Grafana token (`GRAFANA_TOKEN` by default); `services[].repository` |
 | documentation | | | `documentation.enabled`, `documentation.skill`, `documentation.space`; `policies.publishDocs`; your wiki skill installed where Copilot finds skills |
 | legacy-code | | | `legacy.enabled`, `legacy.skill`, `legacy.libraries`; your terminal-emulator skill installed where Copilot finds skills |

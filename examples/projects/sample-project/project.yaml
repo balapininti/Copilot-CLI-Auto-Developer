@@ -94,6 +94,9 @@ guidelines:
 
 securityRestrictions: []
 
+# tests:
+#   authSkill: jwt-token    # your own skill that produces a token for calling the application in tests
+
 # Where the project runs, and how to learn which version is running there (docs/setup.md).
 deployments:
   environments: {}
