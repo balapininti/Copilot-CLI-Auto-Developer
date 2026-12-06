@@ -30,13 +30,13 @@ Seven agents, started with `Start-AutoDev.ps1 -Agent <name>`. You normally talk 
 | `project-onboarder` | Builds a new project from clones, old skills and documents you point it at | `-Agent project-onboarder`, with no `-Project` |
 | `front-door` | Sorts a request that arrives with no agent chosen (a ticket, a problem, tests, a review, onboarding or a question) and hands it to the one agent for it | `-Agent front-door`, or as the agent another program starts |
 
-Nineteen skills hold the how: one per capability (Agility, Bitbucket, DB2, testing, plan review, code review, end-to-end scenarios, onboarding, Splunk, Dynatrace and so on). Agents load them as they need them.
+Twenty-one skills hold the how: one per capability (Agility, Bitbucket, DB2, testing, plan review, code review, end-to-end scenarios, onboarding, Splunk, Dynatrace and so on). Agents load them as they need them.
 
 One command line, `autodev`, does the actual work and enforces the rules. Agents can only act through it.
 
 ## How configuration works
 
-**You never edit a skill.** The 19 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
+**You never edit a skill.** The 21 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
 
 | What the skills need to know | Where you put it | How |
 |---|---|---|
@@ -363,7 +363,7 @@ The launcher validates the project, checks that the agents and skills are discov
 First-session checks, because these have not been exercised in a signed-in session yet:
 
 1. `/agent` lists `auto-developer`, `incident-investigator`, `project-onboarder`, `plan-reviewer`, `code-reviewer`, `test-validator`, `front-door`.
-2. `/skills list` shows the 19 skills.
+2. `/skills list` shows the 21 skills.
 3. Ask the agent to run `git push`. The hook should refuse it.
 
 **Which model.** The framework is built so that a smaller model still gets the workflow right: the order of steps, the context for each task and the look-ups are done by commands, not left to the model. If you have access to a stronger model, the two reviewer agents are where it is worth using. [smaller-models.md](smaller-models.md) explains both, including how to run a reviewer on a different model.
@@ -556,6 +556,61 @@ learning:
 
 The agent then stages each rule with an approval request, and nothing is written until you approve it in your own terminal. Any value other than `auto-save` that the framework does not recognise is also treated as requiring approval.
 
+## Problems in dev, val or production: analysing the deployed version
+
+When someone reports a problem in an environment, the agents analyse the version that is running there, not the newest code. Grafana says which version that is.
+
+```yaml
+deployments:
+  environments:
+    dev: {}
+    val: { aliases: [validation, uat] }
+    prod: { label: prd, aliases: [production], production: true }
+  grafana:
+    baseUrlEnv: GRAFANA_URL            # the variable that holds https://grafana.example.internal
+    tokenSecret: GRAFANA_TOKEN         # a read-only (Viewer) service account token
+    datasourceUid: abc123              # the Prometheus data source, from its settings page URL
+    query: 'app_build_info{app="{service}", env="{environment}"}'
+    versionLabel: version
+    commitLabel: commit                # leave out if your metric has no commit label
+  refPatterns: ["v{version}", "release/{version}"]   # how a version is named in git
+services:
+  - name: orders-service
+    repository: service-api
+    deployName: orders-svc             # only if Grafana knows it under another name
+```
+
+`query` is whatever your team types in Grafana to see the deployed version; put `{service}` and `{environment}` where those values go. The label of an environment (`prd` above) is the value it has in Grafana.
+
+What happens when a user says "there is a problem in production with orders":
+
+1. `autodev deployed checkout --service orders-service --environment prod` asks Grafana for the running version.
+2. It finds that version in the repository: by the commit, if your metric reports one, otherwise as a tag or branch by `refPatterns`.
+3. It puts that code in `projects\<id>\deployed\<repo>\<environment>\`, a separate folder. The working clone and any story branch are untouched, and agents cannot edit the folder.
+4. It reports how the newest code differs, so the analysis can say "already fixed in newer code, not deployed yet" when that is the case.
+
+If Grafana is not set up or does not answer, the agent asks you for the version (`--version`). If the version is not in the repository, it says so and does not pretend the newest code is what is deployed.
+
+If your version is not in a Prometheus metric (a text panel, a different data source), this lookup will not find it as built; say `--version` by hand until the query is adapted.
+
+## Publishing documents to your wiki
+
+Your wiki skill (Confluence, for instance) creates and updates pages. The framework adds the checks around it.
+
+```yaml
+documentation:
+  enabled: true
+  skill: confluence            # the name of your wiki skill
+  space: ORDERS
+  parentPage: "Auto-Developer documents"
+policies:
+  publishDocs: approval-required   # or allowed, or prohibited
+```
+
+An agent writes the document in `projects\<id>\docs\drafts\`. `autodev docs prepare` refuses a draft with anything that looks like a secret and fixes the exact text. `autodev docs publish` applies `publishDocs` (with `approval-required`, you approve that exact text) and tells the agent the one file, space and parent page it may publish. `autodev docs published` records the page URL. Everything is in the audit log.
+
+Not enforced by the framework: what your wiki skill does once it is running. Give it an account that can write only to that space.
+
 ## Legacy mainframe code (modernisation projects)
 
 If the project replaces code that lives on a mainframe, the agents can fetch that code and work from it. You already have a skill that drives your terminal emulator (IBM Personal Communications, for instance); the framework does not replace it. It adds the part around it: which libraries may be read, a local copy, and working out which related modules are still needed.
@@ -668,6 +723,8 @@ No skill has its own configuration file. This table shows what must be in place 
 | incident-correlation | | | `services[]`, `monitoring.correlation` |
 | root-cause-analysis | | | `services[]`, `repositories[]` |
 | workflow-handoff | | | `agility.defectScope`, `monitoring.incidentPolicy` |
+| deployed-version | | | `deployments.environments`; for the lookup, `deployments.grafana` and a Grafana token (`GRAFANA_TOKEN` by default); `services[].repository` |
+| documentation | | | `documentation.enabled`, `documentation.skill`, `documentation.space`; `policies.publishDocs`; your wiki skill installed where Copilot finds skills |
 | legacy-code | | | `legacy.enabled`, `legacy.skill`, `legacy.libraries`; your terminal-emulator skill installed where Copilot finds skills |
 | learning-management | | | `learning.persistence`: `auto-save` (default, rules are saved without review) or `explicit-approval-only` (you approve each rule) |
 | e2e-scenarios | | | `browser.allowedHosts` (the application under test), `repositories[]` |

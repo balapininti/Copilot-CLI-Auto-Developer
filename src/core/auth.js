@@ -54,6 +54,15 @@ export const SERVICES = {
     browserFallback: () => false,
     probePath: '/services/authentication/current-context?output_mode=json',
   },
+  grafana: {
+    label: 'Grafana',
+    baseUrlEnv: (m) => m.deployments.grafana.baseUrlEnv,
+    baseUrlField: 'deployments.grafana.baseUrlEnv',
+    tokenSecret: (m) => m.deployments.grafana.tokenSecret ?? 'GRAFANA_TOKEN',
+    header: (token) => ({ authorization: `Bearer ${token}` }),
+    browserFallback: () => false,
+    probePath: '/api/health',
+  },
   dynatrace: {
     label: 'Dynatrace',
     baseUrlEnv: (m) => m.observability.dynatraceBaseUrlEnv,

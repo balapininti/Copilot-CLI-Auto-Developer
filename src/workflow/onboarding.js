@@ -227,6 +227,7 @@ export function buildManifest(answers) {
       schemaChanges: 'approval-required',
       dbWrites: 'prohibited',
       planReview: 'required',
+      publishDocs: 'approval-required',
       productionChanges: 'prohibited',
     },
     monitoring: {

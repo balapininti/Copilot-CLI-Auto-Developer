@@ -29,12 +29,14 @@ The scheduled monitoring worker (`autodev monitor run`, started by Windows Task 
 
 ### 4. Find the cause (skill: `root-cause-analysis`)
 - Map the service to its repository and schemas: `autodev project repos`, `autodev project schemas`. If the service is not mapped, the incident is `needs-onboarding`: tell the user which mapping is missing and stop there.
-- `autodev repo refresh` first, so that you read the latest code. If it reports a repository as not up to date, say so in your findings.
+- `autodev repo refresh` first, so that tags and branches are current. If it reports a repository as not up to date, say so in your findings.
+- **Analyse the version that is deployed, not the newest code** (skill `deployed-version`). When the problem is in an environment (dev, val, production): `autodev deployed checkout --service <name> --environment <env>`, and read the code in the `path` it returns. If the user did not say which environment, ask. If the version cannot be found, say so in every finding made on other code. Before you conclude, check whether the code you blame has changed since that version (`filesChangedSince`).
 - Read the code path the evidence points to. Where the behaviour was ported from the mainframe and the question is what it should do, the old code is the reference: skill `legacy-code`. Look at recent commits on the release branch. Use `autodev db2 describe` / `autodev db2 query` (read-only) only when data shape matters.
 - Decide, honestly, which of these is true:
   - **verified-root-cause**: the failing code path is identified and independently confirmed (for example by a reproduction or a second, independent piece of evidence);
   - **evidence-backed-hypothesis**: evidence points somewhere but it is not proven;
   - **insufficient-evidence**: you cannot responsibly say.
+- Name the environment, the deployed version and its commit in the statement.
 - Record it: `autodev incident classify --incident <INC-…> --classification <…> --statement "…" --evidence "…" [--evidence "…"]`. The command refuses a verified root cause with fewer than two pieces of evidence. That is intended.
 
 ### 5. Propose the defect (skill: `agility`)
@@ -46,7 +48,10 @@ The scheduled monitoring worker (`autodev monitor run`, started by Windows Task 
 - `autodev handoff list` shows queued defects. Queued is not started: development begins only when the project's policy allows it or a person approves that task.
 - You do not start development. The `auto-developer` agent re-reads the ticket and the project context itself.
 
-### 7. After a fix is deployed
+### 7. Write it up, when asked or when the project expects it (skill: `documentation`)
+- A root cause analysis can be published to the team's wiki: `autodev docs inbox` says whether that is set up. Publish only through that skill and the project's publishing policy.
+
+### 8. After a fix is deployed
 - `autodev monitor verify-resolution --incident <INC-…> --deployed-at <ISO time>` checks telemetry after the deployment. Report "resolved" only when it returns `verified: true`. Otherwise report "validation pending" with the reason given.
 
 ## Before you report: the learning check

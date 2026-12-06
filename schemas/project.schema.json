@@ -118,7 +118,9 @@
           "repository": { "$ref": "#/definitions/nullableString" },
           "owners": { "$ref": "#/definitions/stringList" },
           "schemas": { "$ref": "#/definitions/stringList" },
-          "dynatraceEntityId": { "$ref": "#/definitions/nullableString" }
+          "dynatraceEntityId": { "$ref": "#/definitions/nullableString" },
+          "deployName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$", "description": "The name this service has in Grafana, when it differs." },
+            "deployName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$", "description": "The name this service has in Grafana, when it differs." }
         }
       }
     },
@@ -185,6 +187,56 @@
     },
     "guidelines": { "$ref": "#/definitions/stringList" },
     "securityRestrictions": { "$ref": "#/definitions/stringList" },
+    "deployments": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Where the project runs and how to learn which version is running there, so a problem is analysed on the code that is deployed.",
+      "properties": {
+        "environments": {
+          "type": "object",
+          "description": "One entry per environment, keyed by the name the team uses (dev, val, prod).",
+          "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]{0,29}$" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$", "description": "The value this environment has in Grafana, when it differs from the name." },
+              "aliases": { "$ref": "#/definitions/stringList" },
+              "production": { "type": "boolean" }
+            }
+          }
+        },
+        "grafana": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "baseUrlEnv": { "$ref": "#/definitions/envName" },
+            "tokenSecret": { "$ref": "#/definitions/secretName" },
+            "datasourceUid": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_-]{1,80}$" },
+            "query": { "type": ["string", "null"], "maxLength": 500, "description": "A Prometheus query for the build-information metric. {service} and {environment} are filled in." },
+            "versionLabel": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+            "commitLabel": { "type": ["string", "null"], "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+          }
+        },
+        "refPatterns": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9._/-]*\\{version\\}[A-Za-z0-9._/-]*$" },
+          "description": "How a version is named in git, tried as a tag and then a branch. Default: v{version}, {version}, release/{version}."
+        }
+      }
+    },
+    "documentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Documents for the team's wiki. The team's own wiki skill publishes; autodev checks the text and applies policies.publishDocs.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "skill": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$" },
+        "space": { "$ref": "#/definitions/nullableString" },
+        "parentPage": { "$ref": "#/definitions/nullableString" }
+      }
+    },
     "legacy": {
       "type": "object",
       "additionalProperties": false,
@@ -244,6 +296,7 @@
         "updateTicket": { "$ref": "#/definitions/policy" },
         "schemaChanges": { "enum": ["approval-required", "prohibited"] },
         "dbWrites": { "enum": ["approval-required", "prohibited"] },
+        "publishDocs": { "$ref": "#/definitions/policy" },
         "planReview": {
           "description": "required: no commit or pull request until the story's plan has been independently evaluated as ready. advisory: the evaluation is recorded but does not block.",
           "enum": ["required", "advisory"]

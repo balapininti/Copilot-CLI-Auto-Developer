@@ -68,7 +68,7 @@ There is no server, no hosted component and no MCP. Copilot supplies the reasoni
 flowchart TB
     subgraph md["Markdown: what Copilot reads (.github)"]
         agents["Agents<br/>auto-developer, incident-investigator,<br/>project-onboarder, plan-reviewer,<br/>code-reviewer, test-validator, front-door"]
-        skills["19 skills<br/>one capability each, generic"]
+        skills["21 skills<br/>one capability each, generic"]
         hook["preToolUse hook<br/>denies tool calls that go around the gates"]
     end
 

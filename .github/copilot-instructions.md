@@ -23,6 +23,14 @@ Branch on `error.code`, never on the wording of a message. Add `--dry-run` to an
 
 Work from the latest code. For a story, `autodev repo prepare` fetches from the remote and creates the story's own new branch from the release branch; never reuse a branch from other work. For anything else, `autodev repo refresh` first. If a repository could not be brought up to date, say so in your report.
 
+## Problems in an environment
+
+A problem reported in dev, val or production is analysed on the version deployed there, found with the `deployed-version` skill, never on the newest code by assumption. Every finding names the environment and the version. Nothing is deployed, restarted or changed in any environment.
+
+## Documents for the wiki
+
+A document goes to the team's wiki only through the `documentation` skill: checked by `autodev docs prepare`, allowed by the project's `publishDocs` policy, published unchanged by the team's wiki skill to the space the project names.
+
 ## Legacy mainframe code
 
 Where a project has legacy source (`autodev legacy status`), it is fetched only with the `legacy-code` skill, from the libraries the project lists, in a session the user has signed in to. It is read-only on the mainframe, the local copy is never edited, and it never goes into a repository, a commit or a pull request.
