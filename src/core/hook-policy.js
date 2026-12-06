@@ -54,7 +54,8 @@ const SHELL_RULES = [
     reason: 'Deploying, publishing and infrastructure changes are outside what the agents may do.',
   },
   {
-    pattern: /(?<!autodev(\.mjs|\.ps1)?["']?)(^|[\s;&|(])(db2|db2cmd|db2cli|clpplus)(\.exe|\.bat)?\s/i,
+    // "--skill db2" names a knowledge area in an autodev command; it does not start the DB2 client.
+    pattern: /(?<!autodev(\.mjs|\.ps1)?["']?)(?<!--skill)(^|[\s;&|(])(db2|db2cmd|db2cli|clpplus)(\.exe|\.bat)?\s/i,
     reason: 'Use "autodev db2 tables|describe|query" for database access; it is read-only, scoped and limited.',
   },
   {
@@ -86,7 +87,7 @@ function isLoopbackUrl(raw) {
 const ANY_URL = /https?:\/\/[^\s'"]+/gi;
 
 const WRITE_VERB = /(>>?|\b(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|WriteAllText|writeFileSync|appendFileSync|unlinkSync|rmSync)\b|\bsed\s+-i|(^|[\s;&|(])(rm|del|erase|mv|move|cp|copy|tee|touch|truncate|ren|rmdir|rd|mkdir|md|echo|printf)\s)/i;
-const PROTECTED_MENTION = /approved\.md|project\.ya?ml|[\\/]knowledge[\\/]|[\\/]guidelines[\\/]|[\\/]scenarios[\\/]|[\\/]state[\\/](approvals|audit|learning|scenarios|sessions|handoff|runs|incidents|monitor|evidence)\b|[\\/]\.github[\\/](hooks|agents|skills)[\\/]/i;
+const PROTECTED_MENTION = /approved\.md|project\.ya?ml|[\\/]knowledge[\\/]|[\\/]guidelines[\\/]|[\\/]scenarios[\\/]|[\\/]state[\\/](approvals|audit|learning|scenarios|sessions|handoff|runs|incidents|monitor|evidence)\b|[\\/]\.github[\\/](hooks|agents|skills|learnings)[\\/]/i;
 
 /**
  * @param {string} target absolute path

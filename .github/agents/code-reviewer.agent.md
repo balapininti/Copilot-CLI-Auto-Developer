@@ -39,6 +39,16 @@ Commands are written `autodev <command>`; run them as `node "$env:AUTODEV_HOME\s
    - The command refuses a pass while automated blockers remain or an area is unchecked. Do not look for a way around that.
 6. **Report** to the caller: verdict, blocking findings (file:line, why, what would resolve it), advisory findings, and what you did not review and why.
 
+## Before you report: the learning check
+
+Every piece of work ends with this, whether or not a story is involved.
+
+1. `autodev learn reflect --source "review of <S-…>" --task review`. It lists the saved rules this work was given (`rulesGiven`, each with a `ruleId`) and records that the check was done.
+2. For a rule you relied on and that held, or one this work showed to be wrong, say so: `autodev learn feedback --scope <scope> --skill <area> | --agent <agent> --rule-id <R-…> --verdict helped|wrong --evidence "…" --source "review of <S-…>"`. A rule that separate pieces of work keep finding wrong is retired without anyone having to remove it.
+3. If this work taught something that will apply again, propose one rule with `autodev learn propose` (skill `learning-management`). A rule about how you yourself should work, in any project, is `--scope agent --agent code-reviewer`.
+
+Nothing worth a rule is a normal result. Never propose a rule just to have proposed one.
+
 ## Standards for your own review
 
 - If you did not check something, say so. Do not imply coverage you do not have.

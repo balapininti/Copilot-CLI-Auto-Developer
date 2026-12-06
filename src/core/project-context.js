@@ -214,14 +214,14 @@ export function findService(manifest, serviceName) {
   );
 }
 
-/** Which guideline files and knowledge areas each task type needs. */
+/** Which guideline files, knowledge areas and agents' learnings each task type needs. */
 const TASK_CONTEXT = Object.freeze({
-  implement: { guidelines: ['architecture', 'coding-standards', 'development-workflow', 'testing-standards'], skills: ['java-spring', 'bitbucket', 'db2', 'testing', 'plan-review'] },
-  test: { guidelines: ['testing-standards', 'development-workflow'], skills: ['testing', 'browser-playwright', 'e2e-scenarios'] },
-  review: { guidelines: ['coding-standards', 'architecture', 'testing-standards'], skills: ['code-review', 'java-spring', 'testing', 'db2'] },
-  investigate: { guidelines: ['architecture'], skills: ['splunk', 'dynatrace', 'incident-correlation', 'root-cause-analysis', 'db2', 'workflow-handoff', 'authentication'] },
-  database: { guidelines: ['architecture', 'coding-standards'], skills: ['db2'] },
-  plan: { guidelines: ['architecture', 'development-workflow'], skills: ['project-context', 'agility', 'bitbucket', 'workflow-handoff', 'authentication', 'plan-review', 'db2', 'testing', 'code-review'] },
+  implement: { guidelines: ['architecture', 'coding-standards', 'development-workflow', 'testing-standards'], skills: ['java-spring', 'bitbucket', 'db2', 'testing', 'plan-review'], agents: ['auto-developer'] },
+  test: { guidelines: ['testing-standards', 'development-workflow'], skills: ['testing', 'browser-playwright', 'e2e-scenarios'], agents: ['test-validator', 'auto-developer'] },
+  review: { guidelines: ['coding-standards', 'architecture', 'testing-standards'], skills: ['code-review', 'java-spring', 'testing', 'db2'], agents: ['code-reviewer'] },
+  investigate: { guidelines: ['architecture'], skills: ['splunk', 'dynatrace', 'incident-correlation', 'root-cause-analysis', 'db2', 'workflow-handoff', 'authentication'], agents: ['incident-investigator'] },
+  database: { guidelines: ['architecture', 'coding-standards'], skills: ['db2'], agents: ['auto-developer'] },
+  plan: { guidelines: ['architecture', 'development-workflow'], skills: ['project-context', 'agility', 'bitbucket', 'workflow-handoff', 'authentication', 'plan-review', 'db2', 'testing', 'code-review'], agents: ['auto-developer', 'plan-reviewer'] },
 });
 
 export const TASK_TYPES = Object.freeze(Object.keys(TASK_CONTEXT));
@@ -284,6 +284,12 @@ export function loadGuidelines(workspace, projectId, taskType) {
     // What the skill itself has learned, in any project. Same rule: unrecorded content is never fed to an agent.
     const shared = readSkillLearnings(workspace, skill);
     if (shared.state === 'ok') files.push({ path: shared.path, kind: 'skill-learning', content: shared.content.slice(0, MAX_CONTEXT_FILE_BYTES), truncated: shared.content.length > MAX_CONTEXT_FILE_BYTES });
+    if (shared.state === 'rejected') rejected.push({ path: shared.path, reason: 'Content does not match what was recorded. Run: autodev learn verify' });
+  }
+  // What the agents themselves have learned, in any project: rules for every agent, then for the agents this task involves.
+  for (const agent of ['workflow', ...context.agents]) {
+    const shared = readSkillLearnings(workspace, agent, 'agent');
+    if (shared.state === 'ok') files.push({ path: shared.path, kind: 'agent-learning', content: shared.content.slice(0, MAX_CONTEXT_FILE_BYTES), truncated: shared.content.length > MAX_CONTEXT_FILE_BYTES });
     if (shared.state === 'rejected') rejected.push({ path: shared.path, reason: 'Content does not match what was recorded. Run: autodev learn verify' });
   }
   return { projectId, taskType, files, missing, rejected };

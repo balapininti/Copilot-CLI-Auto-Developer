@@ -17,7 +17,7 @@ const P = 'orders';
 const rule = (/** @type {number} */ n) => `When a plan changes table number ${n} of APP, always list the invoice batch job as a consumer.`;
 const base = (/** @type {number} */ n = 1) => ({ projectId: P, skill: 'plan-review', rule: rule(n), evidence: 'The plan for S-01001 was sent back for it.', source: 'S-01001', autoSave: true });
 
-describe('learning auto-save (opt-in)', () => {
+describe('learning auto-save (the default)', () => {
   /** @type {ReturnType<typeof tempWorkspace>} */
   let ws;
   /** @type {string} */
@@ -29,12 +29,14 @@ describe('learning auto-save (opt-in)', () => {
   });
   afterEach(() => ws.cleanup());
 
-  test('it is off unless a person turns it on, and onboarding cannot turn it on', () => {
-    assert.equal(parseManifest('id: p\n').manifest.learning.persistence, 'explicit-approval-only');
+  test('it is on unless the project asks for approval, and a misspelt value falls to approval', () => {
+    assert.equal(parseManifest('id: p\n').manifest.learning.persistence, 'auto-save');
     assert.equal(parseManifest('id: p\nlearning:\n  persistence: auto-save\n').manifest.learning.persistence, 'auto-save');
+    assert.equal(parseManifest('id: p\nlearning:\n  persistence: explicit-approval-only\n').manifest.learning.persistence, 'explicit-approval-only');
     assert.throws(() => parseManifest('id: p\nlearning:\n  persistence: automatic\n'));
+    assert.equal(applyDefaults({ id: 'p', learning: {} }).learning.persistence, 'auto-save');
     assert.equal(applyDefaults({ id: 'p', learning: { persistence: 'AUTO-SAVE' } }).learning.persistence, 'explicit-approval-only');
-    assert.equal(buildManifest({ id: 'p', learning: { persistence: 'auto-save' }, persistence: 'auto-save' }).learning.persistence, 'explicit-approval-only');
+    assert.equal(buildManifest({ id: 'p' }).learning.persistence, 'auto-save', 'onboarding writes the default');
   });
 
   test('a proposed learning is saved at once, marked as unreviewed, logged and audited, with no approval request', async () => {

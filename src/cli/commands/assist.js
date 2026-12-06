@@ -15,6 +15,7 @@ import { buildContext, CONTEXT_TASKS } from '../../workflow/context.js';
 import { nextStep, progress } from '../../workflow/next.js';
 import { checkPlan, planReviewRequired } from '../../workflow/plan.js';
 import { checkPlanFacts, referencesAcrossRepos } from '../../workflow/plan-check.js';
+import { routeRequest } from '../../workflow/route.js';
 import { checkGates, loadRun } from '../../workflow/run-store.js';
 import { storyOf } from './integrations.js';
 
@@ -156,6 +157,14 @@ export const assistCommands = {
     },
   },
 
+  route: {
+    summary: 'Sort a request: the ticket and incident ids that are really in it, and the agent its wording points to, if it points clearly. Reads nothing but the text.',
+    usage: 'route --text "<the request, word for word>"',
+    run: (ctx) => {
+      const agents = fs.existsSync(ctx.workspace.agentsDir) ? fs.readdirSync(ctx.workspace.agentsDir).filter((name) => name.endsWith('.agent.md')).map((name) => name.slice(0, -'.agent.md'.length)) : [];
+      return routeRequest(ctx.need('text'), { agents });
+    },
+  },
   'plan check': {
     summary: 'Mechanical facts about the plan: do the files and identifiers it names exist, who else uses them, is each acceptance criterion mentioned.',
     usage: 'plan check --story <S-01234>',

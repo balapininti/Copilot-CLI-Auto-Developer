@@ -640,3 +640,84 @@ describe('bitbucket git: working with a real clone of a local file remote', () =
     assert.equal(fs.existsSync(path.join(repoPath, 'pwned.txt')), false);
   });
 });
+
+describe('bitbucket git: getting the latest code', () => {
+  /** @type {string} */
+  let root;
+  /** @type {() => void} */
+  let restoreEnv;
+  /** @type {{ bare: string, url: string, seed: string }} */
+  let remote;
+  let n = 0;
+  const refresh = (/** @type {string} */ repoPath) => gitAdapter.refreshClone({ repoPath, url: remote.url, name: 'service-api' });
+  /** Someone else pushes a commit to a branch of the remote. */
+  const pushFromElsewhere = async (/** @type {string} */ branch) => {
+    await git(['switch', '--quiet', branch], remote.seed);
+    fs.writeFileSync(path.join(remote.seed, `change-${(n += 1)}.txt`), 'new\n');
+    await git(['add', '--all'], remote.seed);
+    await git(['commit', '--quiet', '-m', `Change ${n}`], remote.seed);
+    await git(['push', '--quiet', 'origin', branch], remote.seed);
+  };
+
+  before(async () => {
+    root = tempDir('autodev-refresh-');
+    restoreEnv = setGitEnv(root);
+    remote = await makeRemote(root);
+  });
+  after(() => {
+    restoreEnv?.();
+    removeDir(root);
+  });
+
+  test('a missing clone is cloned; a clean branch that is behind is moved forward; nothing newer means nothing happens', async () => {
+    const repoPath = path.join(root, 'a', 'service-api');
+    const first = await refresh(repoPath);
+    assert.equal(first.cloned, true);
+    assert.equal(first.upToDate, true);
+    await pushFromElsewhere('main');
+    const second = await refresh(repoPath);
+    assert.deepEqual([second.updated, second.movedForwardBy, second.upToDate, second.behind], [true, 1, true, 0]);
+    assert.ok(fs.existsSync(path.join(repoPath, 'change-1.txt')));
+    const third = await refresh(repoPath);
+    assert.deepEqual([third.updated, third.upToDate], [false, true]);
+  });
+
+  test('uncommitted changes and local commits are never touched; the report says the copy may be behind', async () => {
+    const repoPath = path.join(root, 'b', 'service-api');
+    await refresh(repoPath);
+    fs.writeFileSync(path.join(repoPath, 'README.md'), '# service\n\nwork in progress\n');
+    await pushFromElsewhere('main');
+    const dirty = await refresh(repoPath);
+    assert.deepEqual([dirty.updated, dirty.upToDate, dirty.behind], [false, false, 1]);
+    assert.match(dirty.note, /uncommitted changes/);
+    assert.match(fs.readFileSync(path.join(repoPath, 'README.md'), 'utf8'), /work in progress/);
+
+    await git(['commit', '--quiet', '-am', 'Local work'], repoPath);
+    const diverged = await refresh(repoPath);
+    assert.deepEqual([diverged.updated, diverged.upToDate, diverged.ahead, diverged.behind], [false, false, 1, 1]);
+    assert.match(diverged.note, /left as it is/);
+  });
+
+  test('a story branch is left alone, and picking the story up again shows how far the release branch has moved', async () => {
+    const repoPath = path.join(root, 'c', 'service-api');
+    await refresh(repoPath);
+    await gitAdapter.createFeatureBranch({ repoPath, name: 'service-api', baseBranch: 'release/2.15', storyId: 'S-01001', title: 'Discount', pattern: PATTERN, protectedBranches: PROTECTED });
+    assert.equal(await gitAdapter.behindBase(repoPath, 'release/2.15'), 0);
+    await pushFromElsewhere('release/2.15');
+    const onStory = await refresh(repoPath);
+    assert.deepEqual([onStory.updated, onStory.upToDate, onStory.upstream], [false, true, null]);
+    assert.match(onStory.note, /story branch/);
+    assert.equal(await gitAdapter.behindBase(repoPath, 'release/2.15'), 1, 'the fetch brought the new release commit in');
+    // A second story starts from the release branch as it is now.
+    await git(['switch', '--quiet', 'main'], repoPath);
+    const next = await gitAdapter.createFeatureBranch({ repoPath, name: 'service-api', baseBranch: 'release/2.15', storyId: 'S-01002', title: 'Other', pattern: PATTERN, protectedBranches: PROTECTED });
+    assert.notEqual(next.branch, onStory.currentBranch, 'every story gets its own new branch');
+    assert.equal(await gitAdapter.behindBase(repoPath, 'release/2.15'), 0);
+  });
+
+  test('a clone that points somewhere else is refused, not refreshed', async () => {
+    const repoPath = path.join(root, 'd', 'service-api');
+    await refresh(repoPath);
+    await expectCode(() => gitAdapter.refreshClone({ repoPath, url: pathToFileURL(path.join(root, 'other.git')).href, name: 'service-api' }), 'REPO_URL_NOT_APPROVED');
+  });
+});

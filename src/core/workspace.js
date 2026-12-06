@@ -24,6 +24,8 @@ export const AUTOMATION_ROOT = path.resolve(path.dirname(fileURLToPath(import.me
  * @property {string} projectsDir
  * @property {string} stateDir
  * @property {string} skillsDir the shared skills; skill-scoped learnings are written here
+ * @property {string} agentsDir the agent definitions
+ * @property {string} learningsDir agent-scoped learnings, the record of removed rules and the learning settings
  */
 
 /**
@@ -39,6 +41,8 @@ export function resolveWorkspace(options = {}) {
     projectsDir: path.join(root, 'projects'),
     stateDir: path.join(root, 'state'),
     skillsDir: path.join(AUTOMATION_ROOT, '.github', 'skills'),
+    agentsDir: path.join(AUTOMATION_ROOT, '.github', 'agents'),
+    learningsDir: path.join(AUTOMATION_ROOT, '.github', 'learnings'),
   };
 }
 

@@ -97,6 +97,10 @@ describe('shellDenyReason', () => {
   test('direct database and HTTP clients are refused; loopback HTTP is not', () => {
     assert.match(String(shellDenyReason('db2 "DELETE FROM APP.T"')), /autodev db2/);
     assert.match(String(shellDenyReason('db2cmd /c db2 connect to X')), /autodev db2/);
+    // A knowledge area called db2 in an autodev command is not the DB2 client.
+    assert.equal(shellDenyReason('node scripts/autodev.mjs learn review --scope skill --skill db2 --project orders'), null);
+    assert.equal(shellDenyReason('node scripts/autodev.mjs learn merge --scope skill --skill db2 --rule-id R-1a2b3c4d --rule-id R-5e6f7a8b --rule "When X, always Y."'), null);
+    assert.match(String(shellDenyReason('node scripts/autodev.mjs learn review --skill db2; db2 "DELETE FROM APP.T"')), /autodev db2/);
     for (const command of ['curl https://agility.example.com/rest-1.v1/Data/Story', 'wget https://splunk.example.com/x', 'iwr https://dynatrace.example.com/api', 'curl example.com', 'curl http://127.0.0.1:1/ https://evil.example.com/']) {
       assert.match(String(shellDenyReason(command)), /Direct HTTP clients are not used/, command);
     }

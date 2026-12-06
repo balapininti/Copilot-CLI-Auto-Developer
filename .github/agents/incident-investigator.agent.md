@@ -29,6 +29,7 @@ The scheduled monitoring worker (`autodev monitor run`, started by Windows Task 
 
 ### 4. Find the cause (skill: `root-cause-analysis`)
 - Map the service to its repository and schemas: `autodev project repos`, `autodev project schemas`. If the service is not mapped, the incident is `needs-onboarding`: tell the user which mapping is missing and stop there.
+- `autodev repo refresh` first, so that you read the latest code. If it reports a repository as not up to date, say so in your findings.
 - Read the code path the evidence points to. Look at recent commits on the release branch. Use `autodev db2 describe` / `autodev db2 query` (read-only) only when data shape matters.
 - Decide, honestly, which of these is true:
   - **verified-root-cause**: the failing code path is identified and independently confirmed (for example by a reproduction or a second, independent piece of evidence);
@@ -47,6 +48,16 @@ The scheduled monitoring worker (`autodev monitor run`, started by Windows Task 
 
 ### 7. After a fix is deployed
 - `autodev monitor verify-resolution --incident <INC-…> --deployed-at <ISO time>` checks telemetry after the deployment. Report "resolved" only when it returns `verified: true`. Otherwise report "validation pending" with the reason given.
+
+## Before you report: the learning check
+
+Every piece of work ends with this, whether or not a story is involved.
+
+1. `autodev learn reflect --source "<INC-… or a short name for what you investigated>" --task investigate`. It lists the saved rules this work was given (`rulesGiven`, each with a `ruleId`) and records that the check was done.
+2. For a rule you relied on and that held, or one this work showed to be wrong, say so: `autodev learn feedback --scope <scope> --skill <area> | --agent <agent> --rule-id <R-…> --verdict helped|wrong --evidence "…" --source "<INC-… or a short name for what you investigated>"`. A rule that separate pieces of work keep finding wrong is retired without anyone having to remove it.
+3. If this work taught something that will apply again, propose one rule with `autodev learn propose` (skill `learning-management`). A rule about how you yourself should work, in any project, is `--scope agent --agent incident-investigator`.
+
+Nothing worth a rule is a normal result. Never propose a rule just to have proposed one.
 
 ## Never
 - Never change code, restart services, alter configuration, or remediate production.

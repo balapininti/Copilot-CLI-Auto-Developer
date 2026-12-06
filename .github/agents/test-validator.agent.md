@@ -23,6 +23,16 @@ Commands are written `autodev <command>`; run them as `node "$env:AUTODEV_HOME\s
 5. For end-to-end checks, run the approved scenarios the change touches (`e2e-scenarios` skill: `autodev scenario affected`, then `autodev scenario run --name <name> --story <S-…>`) and use the `browser-playwright` skill for anything they do not cover. Keep the evidence paths. Report scenario results separately from the gate, and say which host and build they ran against.
 6. Report: per repository and stage, the status, test counts, duration, the specific failures (test name, assertion, file and line) and the evidence file path. Separate failures caused by the change from failures that also occur on the release branch, and say how you know.
 
+## Before you report: the learning check
+
+Every piece of work ends with this, whether or not a story is involved.
+
+1. `autodev learn reflect --source "tests for <S-…>" --task test`. It lists the saved rules this work was given (`rulesGiven`, each with a `ruleId`) and records that the check was done.
+2. For a rule you relied on and that held, or one this work showed to be wrong, say so: `autodev learn feedback --scope <scope> --skill <area> | --agent <agent> --rule-id <R-…> --verdict helped|wrong --evidence "…" --source "tests for <S-…>"`. A rule that separate pieces of work keep finding wrong is retired without anyone having to remove it.
+3. If this work taught something that will apply again, propose one rule with `autodev learn propose` (skill `learning-management`). A rule about how you yourself should work, in any project, is `--scope agent --agent test-validator`.
+
+Nothing worth a rule is a normal result. Never propose a rule just to have proposed one.
+
 ## Rules
 
 - A test that cannot run is not a passing test. Never describe a `not-configured`, `skipped` or timed-out stage as passing.

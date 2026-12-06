@@ -238,6 +238,29 @@ export const integrationCommands = {
       return { repository: repo.name, path: repoPath, ...(await git.inspectRepo(repoPath)) };
     },
   },
+  'repo refresh': {
+    summary: 'Get the latest code: fetch every repository of the project (or one), and move a clean branch forward when that is a plain fast-forward. Never touches uncommitted changes, local commits or a story branch.',
+    usage: 'repo refresh [--repo <name>]',
+    run: async (ctx) => {
+      const project = ctx.project();
+      const wanted = ctx.flags.repo ? [repoOf(ctx).repo] : project.manifest.repositories;
+      const repositories = [];
+      for (const repo of wanted) {
+        const repoPath = resolveInside(project.dir, repo.localPath);
+        try {
+          repositories.push(await git.refreshClone({ repoPath, url: git.approvedRepoUrl(project.manifest, repo, ctx.env), name: repo.name, dryRun: ctx.dryRun }));
+        } catch (error) {
+          const failure = /** @type {any} */ (error);
+          repositories.push({ repository: repo.name, fetched: false, updated: false, upToDate: false, error: failure.code ?? 'INTERNAL', note: `${failure.message} What you read here may be behind.` });
+        }
+      }
+      const behind = repositories.filter((entry) => entry.upToDate === false).map((entry) => entry.repository);
+      return {
+        repositories, allUpToDate: behind.length === 0 && !ctx.dryRun,
+        next: behind.length > 0 ? `Not up to date: ${behind.join(', ')}. Say so in your report; do not present what you read there as the latest code.` : 'Every repository is at the latest code its branch has on the remote.',
+      };
+    },
+  },
   'repo prepare': {
     summary: 'Clone or reuse the repository, verify the story release branch and create the story feature branch.',
     usage: 'repo prepare --story <S-01234> --repo <name> [--release-branch <branch named by the user>]',
@@ -268,7 +291,12 @@ export const integrationCommands = {
       const existing = run.repos[repo.name];
       const state = await git.inspectRepo(repoPath);
       if (existing?.featureBranch && existing.baseBranch === base.branch && state.currentBranch === existing.featureBranch) {
-        return { repository: repo.name, clone, baseBranch: base, baseSha, featureBranch: existing.featureBranch, created: false, note: 'Already on the story branch.' };
+        // The clone was fetched above. A story that is picked up again may find the release branch has moved on.
+        const behind = await git.behindBase(repoPath, base.branch);
+        return {
+          repository: repo.name, clone, baseBranch: base, baseSha, featureBranch: existing.featureBranch, created: false, releaseBranchMovedBy: behind,
+          note: behind ? `Already on the story branch. The release branch has ${behind} commit(s) this branch does not have: tell the user, and check that the plan still holds against them before going on.` : 'Already on the story branch, which has everything on the release branch.',
+        };
       }
       const branch = await git.createFeatureBranch({
         repoPath, name: repo.name, baseBranch: base.branch, storyId, title: run.story.title ?? '',

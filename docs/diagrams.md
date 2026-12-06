@@ -67,7 +67,7 @@ There is no server, no hosted component and no MCP. Copilot supplies the reasoni
 ```mermaid
 flowchart TB
     subgraph md["Markdown: what Copilot reads (.github)"]
-        agents["Agents<br/>auto-developer, incident-investigator,<br/>project-onboarder, plan-reviewer,<br/>code-reviewer, test-validator"]
+        agents["Agents<br/>auto-developer, incident-investigator,<br/>project-onboarder, plan-reviewer,<br/>code-reviewer, test-validator, front-door"]
         skills["18 skills<br/>one capability each, generic"]
         hook["preToolUse hook<br/>denies tool calls that go around the gates"]
     end
@@ -116,7 +116,7 @@ flowchart LR
         env["Environment variables<br/>the URLs: AGILITY_BASE_URL,<br/>BITBUCKET_BASE_URL, repo URLs ..."]
         store["Credential Manager<br/>the tokens: autodev/AGILITY_TOKEN ..."]
         guide["projects/#lt;id#gt;/guidelines/*.md<br/>your team's process and standards"]
-        know["projects/#lt;id#gt;/knowledge/#lt;area#gt;/approved.md<br/>learnings a person approved<br/>(or saved unreviewed, if the project opted in)"]
+        know["projects/#lt;id#gt;/knowledge/#lt;area#gt;/approved.md<br/>learnings, saved unreviewed by default,<br/>or approved by a person"]
         scen["projects/#lt;id#gt;/scenarios/#lt;name#gt;.json<br/>baseline end-to-end journeys<br/>a person approved"]
     end
 
@@ -392,7 +392,7 @@ sequenceDiagram
 
 ## 12. Learning
 
-Every story ends with a learning check. By default nothing is saved without a person's approval; a project can opt in to saving without review.
+Every story ends with a learning check. By default a proposed rule is saved without review and marked as such; a project can require a person's approval instead.
 
 ```mermaid
 flowchart TB
@@ -404,11 +404,11 @@ flowchart TB
     propose --> checks{"No secret or personal data,<br/>a known area, file untampered?"}
     checks -- no --> refused["Refused"]
     checks -- yes --> mode{"learning.persistence<br/>in project.yaml"}
-    mode -- "explicit-approval-only<br/>(default)" --> req["Approval request<br/>bound to the text's hash"]
+    mode -- "explicit-approval-only" --> req["Approval request<br/>bound to the text's hash"]
     req --> person{"Person reviews<br/>in their own terminal"}
     person -- deny --> drop["Nothing is written"]
     person -- approve --> apply["autodev learn apply<br/>writes exactly the approved text"]
-    mode -- "auto-save<br/>(set only by a person)" --> cap{"Fewer than 5<br/>saved today?"}
+    mode -- "auto-save<br/>(default)" --> cap{"Fewer than 5<br/>saved today?"}
     cap -- no --> limit["POLICY_PROHIBITED<br/>reported to the user instead"]
     cap -- yes --> auto["Written at once, marked<br/>not reviewed by a person"]
     apply --> file["knowledge/#lt;area#gt;/approved.md<br/>plus an integrity record"]

@@ -18,6 +18,16 @@ You evaluate a plan you did not write, before it is implemented. Your verdict de
 6. Record with `autodev plan review`: `not-ready` if any P0 or P1 stands, otherwise `ready`. A `ready` needs all nine areas.
 7. Report to the caller: verdict, findings most severe first, what you could not verify.
 
+## Before you report: the learning check
+
+Every piece of work ends with this, whether or not a story is involved.
+
+1. `autodev learn reflect --source "plan review of <S-…>" --task plan`. It lists the saved rules this work was given (`rulesGiven`, each with a `ruleId`) and records that the check was done.
+2. For a rule you relied on and that held, or one this work showed to be wrong, say so: `autodev learn feedback --scope <scope> --skill <area> | --agent <agent> --rule-id <R-…> --verdict helped|wrong --evidence "…" --source "plan review of <S-…>"`. A rule that separate pieces of work keep finding wrong is retired without anyone having to remove it.
+3. If this work taught something that will apply again, propose one rule with `autodev learn propose` (skill `learning-management`). A rule about how you yourself should work, in any project, is `--scope agent --agent plan-reviewer`.
+
+Nothing worth a rule is a normal result. Never propose a rule just to have proposed one.
+
 ## Standards
 
 - Every P0 and P1 names the concrete case and what happens. If you cannot, it is not P0 or P1.

@@ -12,7 +12,7 @@ Copilot supplies the reasoning. The framework supplies the rules, and enforces t
 
 ## What is in it
 
-**Six agents.** You talk to the first; it calls the reviewers.
+**Seven agents.** You talk to the first; it calls the reviewers. If you do not know which one a request needs, start `front-door`.
 
 | Agent | What it does |
 |---|---|
@@ -22,6 +22,7 @@ Copilot supplies the reasoning. The framework supplies the rules, and enforces t
 | `test-validator` | Runs and interprets test stages |
 | `incident-investigator` | Investigates what monitoring found and prepares defects. Never changes code |
 | `project-onboarder` | Builds a new project from repository clones, older skills and documents you point it at; you approve the result |
+| `front-door` | Sorts a request that arrives with no agent chosen and hands it to the one agent that does that work. Does none of the work itself |
 
 **Eighteen skills**, one per capability: Agility, Bitbucket, DB2, Java/Spring, testing, plan review, code review, browser automation, end-to-end scenarios, Splunk, Dynatrace, incident correlation, root-cause analysis, handoff, authentication, project context, onboarding and learning. They are generic; everything specific to your team lives in the project folder.
 
@@ -42,7 +43,7 @@ The agent does not keep this order in its head. Before each step it runs `autode
 - **Plan evaluation before code** ([docs/plan-review.md](docs/plan-review.md)). The plan is checked against the ticket and the real code in nine areas, including missing edge cases and who else uses what changes. Nothing is committed until the plan is recorded as ready.
 - **Baseline end-to-end scenarios from a recording** ([docs/e2e-scenarios.md](docs/e2e-scenarios.md)). Run one journey in your browser and export a HAR; the framework keeps a sanitized outline, the agent works out the screens and selectors from the code, and you approve the scenario. Later stories re-run the scenarios they touch.
 - **Onboarding from what you already have** ([docs/onboarding.md](docs/onboarding.md)). Point the onboarding agent at existing clones, an older skill or a runbook; it shows each fact with its source and proposes the project for your approval.
-- **Learning on every story** ([docs/setup.md](docs/setup.md#step-13-let-it-learn-with-your-approval)). Each story ends with a search of the recorded history for mistakes worth turning into a rule. You approve each rule, or opt in per project to saving them without review.
+- **Learning on every story** ([docs/setup.md](docs/setup.md#step-13-let-it-learn)). Each story ends with a search of the recorded history for mistakes worth turning into a rule. Rules are saved without review by default and marked as such; a project can require your approval for each one.
 
 ## Try it in five minutes, with no corporate access
 
@@ -129,7 +130,7 @@ Commit your own edits so `git pull` can merge with them, or work from a fork. [d
 ```
 C:\DevWorkspace\
   automation\                       this repository
-    .github\agents\                 auto-developer, incident-investigator, project-onboarder, plan-reviewer, code-reviewer, test-validator
+    .github\agents\                 auto-developer, incident-investigator, project-onboarder, plan-reviewer, code-reviewer, test-validator, front-door
     .github\skills\<name>\SKILL.md  18 shared skills
     .github\hooks\autodev.json      preToolUse hook
     scripts\                        autodev.mjs, Bootstrap.ps1, Start-AutoDev.ps1, …
@@ -139,7 +140,7 @@ C:\DevWorkspace\
   projects\<project-id>\
     project.yaml                    mappings and policies; names of secrets, never values
     guidelines\*.md                 your team's standards
-    knowledge\<area>\approved.md    learnings, written after approval (or unreviewed, if you opt in)
+    knowledge\<area>\approved.md    learnings, saved unreviewed by default, or after your approval
     scenarios\<name>.json           baseline end-to-end journeys, written only after approval
     repos\<repo-name>\              clones the agent works in
   state\                            approvals, audit log, plans and run state, incidents, queue (written only by autodev)
@@ -162,7 +163,9 @@ Copilot CLI discovers agents and skills from `.github\agents` and `.github\skill
 | An agent cannot create a project or set its own policies | `onboard propose` stages every file for approval; `onboard apply` writes exactly what was approved; answers cannot set a policy, and the hook blocks edits to `project.yaml` |
 | The workflow order does not depend on the model remembering it | `autodev next` computes the one next step from recorded state; a gate invalidated by an edit becomes the next step again |
 | Every story is checked for something to learn | `autodev next` does not reach the final report until `learn suggest` has run for the story; it raises recorded evidence (plan findings, repeated gate failures, the same finding across stories) for a rule to be proposed |
-| No learning without approval of the exact text, unless the project owner opts in to saving without review | One write path; files changed any other way fail an integrity check and are never loaded. With `learning.persistence: auto-save`, rules are marked as unreviewed, capped at 5 a day, and removable by a person (`learn remove`). No agent can turn that setting on |
+| Learnings are saved only through one checked path; a project can require approval of the exact text | One write path; files changed any other way fail an integrity check and are never loaded. With `learning.persistence: auto-save` (the default), rules are marked as unreviewed, capped at 5 a day, and removable by a person (`learn remove`). With `explicit-approval-only`, nothing is written until a person approves. No agent can change that setting |
+| Learnings stay true and few | Every piece of work, not only a story, ends with a learning check. Sessions say which saved rules helped and which were wrong (`learn feedback`); a rule that separate pieces of work find wrong is retired and not saved again. Rules that say the same thing are merged (`learn merge`), and a full file takes no more |
+| Skill and agent learnings reach other machines | After one is saved it is pushed to its own branch (`autodev/learnings`), never to a protected branch, in a commit that holds learnings only; a person merges it. Other machines' rules and removals are taken in, and only from files that match their integrity record |
 | DB2 is read-only and scoped | SQL guard, row and time limits, column redaction; no write path |
 | Telemetry queries are scoped and bounded | Explicit indexes and entity selectors, capped windows and results |
 | Token first, then the signed-in Edge session; never a bypass | No cookie export, no password filling, no MFA automation, no disabled TLS |
@@ -185,12 +188,12 @@ node scripts\autodev.mjs help
 | Setup | `doctor`, `discovery verify/install/uninstall`, `onboard-project`, `onboard scan/propose/apply`, `demo e2e`, `mock serve` |
 | Project | `project list/show/validate/resolve/repos/schemas/guidelines`, `session status/select`, `service hosts` |
 | Access | `auth status/login`, `agility verify/boards/story/comment/status` |
-| Code | `repo status/prepare/diff/commit`, `java detect`, `db2 tables/describe/query`, `browser run` |
+| Code | `repo status/refresh/prepare/diff/commit`, `java detect`, `db2 tables/describe/query`, `browser run` |
 | Guidance | `next` (the one next step), `context` (one trimmed bundle per task), `plan check` (looked-up facts about a plan), `code refs` (who uses an identifier) |
 | Quality | `plan submit/show/review`, `test run`, `review run/record`, `run show`, `pr create` |
 | End-to-end scenarios | `scenario import/run/propose/apply/list/show/affected` |
 | Monitoring | `splunk search`, `dynatrace problems/metrics`, `monitor run/status/verify-resolution`, `incident list/show/classify/link-pr/close`, `handoff list/authorize/next/complete` |
-| Governance | `approvals list/show/review`, `learn suggest/propose/apply/list/verify/remove`, `audit show/verify` |
+| Governance | `approvals list/show/review`, `learn suggest/reflect/propose/apply/list/review/feedback/merge/publish/verify/remove`, `route`, `audit show/verify` |
 
 ## Documentation
 

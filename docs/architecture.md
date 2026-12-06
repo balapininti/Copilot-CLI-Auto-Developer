@@ -37,6 +37,7 @@ A second entry point does not involve Copilot at all: Windows Task Scheduler run
 | `auto-developer` | The only coordinator of development and pull requests: ticket to PR | read, search, edit, execute, agent, todo |
 | `incident-investigator` | Monitoring and root-cause analysis; prepares defects; never changes code | read, search, execute, agent, todo |
 | `project-onboarder` | Builds a new project from existing clones, skills and documents; proposes it for approval; never develops | read, search, edit, execute |
+| `front-door` | Sorts a request that arrives with no agent chosen and hands it to one agent; does none of the work | read, search, execute, agent |
 | `plan-reviewer` | Independent evaluation of the plan before any code; records the verdict that gates commits and PRs | read, search, execute |
 | `code-reviewer` | Independent review; records the verdict that gates the PR | read, search, execute |
 | `test-validator` | Runs and interprets test stages | read, search, execute |
@@ -51,7 +52,7 @@ C:\DevWorkspace\
   projects\<project-id>\
     project.yaml               mappings and policies; names of secrets, never values
     guidelines\*.md            the team's standards
-    knowledge\<area>\approved.md    learnings, written after approval (or unreviewed, if opted in)
+    knowledge\<area>\approved.md    learnings, saved unreviewed by default, or after approval
     scenarios\<name>.json       baseline end-to-end journeys, written only after approval
     repos\<repo-name>\         clones the agent works in
   state\                       written only by the autodev CLI
@@ -85,9 +86,17 @@ Copilot CLI finds custom agents in `.github/agents` of the folder it is started 
 
 **A sign-off names what it covered.** A ready plan verdict and a passing code review each carry a nine-area checklist stating what was looked at. An area left out or unchecked is refused.
 
-**Learning is always attempted and, by default, always approved.** Every story ends with a search of the recorded history for evidence worth turning into a rule. A rule is saved only when a person approves its exact text, unless the project owner has opted in to saving without review; either way there is one write path, an integrity record, and a way for a person to remove a rule.
+**Learning is always attempted and, by default, saved without review.** Every story ends with a search of the recorded history for evidence worth turning into a rule. A proposed rule is saved at once and marked as not reviewed, unless the project owner requires a person to approve its exact text first; either way there is one write path, an integrity record, and a way for a person to remove a rule.
 
 **A learning goes where it is true.** `learn propose` takes a scope. A project learning is written under the project and loaded only there. A skill learning is written to `.github/skills/<skill>/learnings.md`, loaded for every project, and the skill is made to point at it. The command refuses a skill rule that names the project's repositories, services, schemas, teams or a ticket, and a project rule that names none of them unless the proposer says why it is specific; a skill learning's evidence and source stay in the proposing project's audit record. Skill learnings have their own integrity record beside the skills (`learnings-integrity.json`), so they travel with the repository, and content that does not match it is not loaded.
+
+**Agents learn too.** A third scope, `agent`, holds rules about how an agent goes about its work in any project (`workflow` for every agent). They are written to `.github/learnings/agents/<agent>.md` under the same write path and integrity record as skill learnings, and `autodev context` gives each task the rules of the agents that do it. Shared learnings (skill and agent) do not depend on whichever project was active: their settings are in `.github/learnings/settings.json`.
+
+**Learnings are kept true and few.** Saving is the easy half. Every piece of work ends with a learning check (`learn suggest` for a story, `learn reflect` for anything else). Sessions record whether a saved rule helped or was wrong (`learn feedback`); a rule that separate pieces of work found wrong, more often than it helped, is retired. Rules that say the same thing are replaced by one (`learn merge`), which can only reduce the number of rules, and a full file takes no more. A rule that was removed, merged away or retired is recorded by a hash of its text and is refused if proposed again.
+
+**Shared learnings are published, not merged.** `learn publish` builds a commit from the remote learnings branch plus this machine's learnings, without touching the working folder, the index or the current branch, and pushes it to `autodev/learnings`. Protected branch names are refused as the target. Before that it takes in other machines' rules and removals, and only from files that match the integrity record published with them. A person merges the branch.
+
+**Requests are sorted before they are worked on.** `autodev route` reads a request and returns the ticket and incident ids that are really in it and the agent its wording points to, or none. The `front-door` agent uses it, hands the request to one agent, and may not pass on an id the command did not return.
 
 **Gates are bound to code.** Test and review results are recorded against a git tree id, a fingerprint of the entire working tree. A pull request can be created only when the committed tree has that id. "Tests passed" can never refer to an earlier version of the change.
 

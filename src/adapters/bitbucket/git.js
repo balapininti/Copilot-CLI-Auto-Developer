@@ -322,6 +322,46 @@ export function isProtectedBranch(branch, patterns) {
 }
 
 /**
+ * How many commits the release branch on the remote has that the current
+ * branch does not. Call after a fetch.
+ * @param {string} repoPath
+ * @param {string} baseBranch
+ */
+export async function behindBase(repoPath, baseBranch) {
+  const result = await runCommand('git', ['rev-list', '--count', `HEAD..origin/${baseBranch}`], { cwd: repoPath });
+  return result.exitCode === 0 ? Number(result.stdout.trim()) || 0 : null;
+}
+
+/**
+ * Bring a clone up to date with its remote without risking anyone's work:
+ * fetch, then move the current branch forward only when that is a plain
+ * fast-forward of a clean working tree. Anything else is reported, never
+ * forced: uncommitted changes, local commits and story branches stay as they are.
+ * @param {{ repoPath: string, url: string, name: string, dryRun?: boolean }} input
+ * @returns {Promise<Record<string, any>>}
+ */
+export async function refreshClone(input) {
+  const clone = await ensureClone(input);
+  if (clone.action === 'would-clone' || clone.action === 'would-reuse') return { repository: input.name, action: clone.action, dryRun: true };
+  const state = await inspectRepo(input.repoPath);
+  const base = { repository: input.name, fetched: true, cloned: clone.action === 'cloned', currentBranch: state.currentBranch ?? null, headSha: state.headSha ?? null, dirty: Boolean(state.dirty) };
+  if (!state.currentBranch) return { ...base, updated: false, upToDate: false, note: 'Not on a branch (detached HEAD); left as it is.' };
+  const upstream = await runCommand('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], { cwd: input.repoPath });
+  if (upstream.exitCode !== 0) {
+    return { ...base, upstream: null, updated: false, upToDate: true, note: 'This branch exists only on this machine (a story branch that is not pushed yet), so there is nothing newer to take. The release branches on the remote were fetched.' };
+  }
+  const counts = (await git(['rev-list', '--left-right', '--count', 'HEAD...@{upstream}'], input.repoPath)).stdout.trim().split(/\s+/).map(Number);
+  const [ahead, behind] = [counts[0] || 0, counts[1] || 0];
+  const facts = { ...base, upstream: upstream.stdout.trim(), ahead, behind };
+  if (behind === 0) return { ...facts, updated: false, upToDate: true };
+  if (state.dirty) return { ...facts, updated: false, upToDate: false, note: `The remote has ${behind} newer commit(s), but this clone has uncommitted changes, so it was left as it is. What you read here may be behind.` };
+  if (ahead > 0) return { ...facts, updated: false, upToDate: false, note: `The remote has ${behind} newer commit(s) and this branch has ${ahead} of its own, so it was left as it is. What you read here may be behind.` };
+  await git(['merge', '--ff-only', '--quiet', '@{upstream}'], input.repoPath, { what: `git merge --ff-only (${input.name})` });
+  const head = (await git(['rev-parse', 'HEAD'], input.repoPath)).stdout.trim();
+  return { ...facts, headSha: head, behind: 0, updated: true, upToDate: true, movedForwardBy: behind };
+}
+
+/**
  * @param {string} repoPath
  * @param {string} branch
  */

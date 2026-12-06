@@ -21,7 +21,7 @@ describe('learning signals', () => {
   let ws;
   beforeEach(() => {
     ws = tempWorkspace();
-    writeProject(ws.workspace, fullManifest({ policies: {} }), { 'guidelines/architecture.md': '# Architecture\n\n## Rules\nKeep it layered.\n' });
+    writeProject(ws.workspace, fullManifest({ policies: {}, learning: { persistence: 'explicit-approval-only' } }), { 'guidelines/architecture.md': '# Architecture\n\n## Rules\nKeep it layered.\n' });
   });
   afterEach(() => ws.cleanup());
 

@@ -19,6 +19,10 @@ Every command prints one JSON object:
 
 Branch on `error.code`, never on the wording of a message. Add `--dry-run` to any command to see what it would do without writing anywhere.
 
+## Before you read or change code
+
+Work from the latest code. For a story, `autodev repo prepare` fetches from the remote and creates the story's own new branch from the release branch; never reuse a branch from other work. For anything else, `autodev repo refresh` first. If a repository could not be brought up to date, say so in your report.
+
 ## Rules that are never broken
 
 1. **One project per session.** Work only on the project this session is bound to. If a command returns `PROJECT_SCOPE_VIOLATION`, stop; do not try another route.
@@ -31,7 +35,7 @@ Branch on `error.code`, never on the wording of a message. Add `--dry-run` to an
 8. **No direct calls.** Do not use `curl`, `Invoke-WebRequest`, a native `db2` client or `git push` to reach project systems. Use the `autodev` commands so scoping, redaction, limits and approvals apply.
 9. **Never merge, deploy, or touch production.**
 10. **No code before an evaluated plan.** A change starts with a written plan that someone other than its author has evaluated as ready (`plan-review` skill). The author never records that evaluation, and a plan that changes is evaluated again.
-11. **No silent learning, and every learning in its place.** Knowledge is saved only through `autodev learn propose --scope project|skill`. A rule that is true because of this project goes to the project; a rule that holds wherever a skill is used goes to the skill, and must not name anything of this project. By default the user approves the exact text first. Where a project has opted in to saving without review, the command says so (`saved-without-review`): tell the user exactly what was saved and where. You never remove a learning; if one looks wrong, tell the user.
+11. **No silent learning, and every learning in its place.** Knowledge is saved only through `autodev learn propose --scope project|skill|agent`. A rule that is true because of this project goes to the project; a rule that holds wherever a skill is used goes to the skill, and a rule about how an agent works goes to the agent; neither of those may name anything of this project. Every piece of work ends with the learning check (`autodev learn suggest` for a story, `autodev learn reflect` for anything else), where you also say which saved rules helped and which were wrong. By default the rule is saved at once and the command says so (`saved-without-review`): tell the user exactly what was saved and where. Where a project requires approval, the user approves the exact text first. You never remove a learning; if one looks wrong, tell the user.
 
 ## When you are unsure what to do
 
