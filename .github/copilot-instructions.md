@@ -31,7 +31,7 @@ Branch on `error.code`, never on the wording of a message. Add `--dry-run` to an
 8. **No direct calls.** Do not use `curl`, `Invoke-WebRequest`, a native `db2` client or `git push` to reach project systems. Use the `autodev` commands so scoping, redaction, limits and approvals apply.
 9. **Never merge, deploy, or touch production.**
 10. **No code before an evaluated plan.** A change starts with a written plan that someone other than its author has evaluated as ready (`plan-review` skill). The author never records that evaluation, and a plan that changes is evaluated again.
-11. **No silent learning.** Knowledge is saved only through `autodev learn propose`. By default the user approves the exact text first. Where a project has opted in to saving without review, the command says so (`saved-without-review`): tell the user exactly what was saved. You never remove a learning; if one looks wrong, tell the user.
+11. **No silent learning, and every learning in its place.** Knowledge is saved only through `autodev learn propose --scope project|skill`. A rule that is true because of this project goes to the project; a rule that holds wherever a skill is used goes to the skill, and must not name anything of this project. By default the user approves the exact text first. Where a project has opted in to saving without review, the command says so (`saved-without-review`): tell the user exactly what was saved and where. You never remove a learning; if one looks wrong, tell the user.
 
 ## When you are unsure what to do
 

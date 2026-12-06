@@ -87,6 +87,8 @@ Copilot CLI finds custom agents in `.github/agents` of the folder it is started 
 
 **Learning is always attempted and, by default, always approved.** Every story ends with a search of the recorded history for evidence worth turning into a rule. A rule is saved only when a person approves its exact text, unless the project owner has opted in to saving without review; either way there is one write path, an integrity record, and a way for a person to remove a rule.
 
+**A learning goes where it is true.** `learn propose` takes a scope. A project learning is written under the project and loaded only there. A skill learning is written to `.github/skills/<skill>/learnings.md`, loaded for every project, and the skill is made to point at it. The command refuses a skill rule that names the project's repositories, services, schemas, teams or a ticket, and a project rule that names none of them unless the proposer says why it is specific; a skill learning's evidence and source stay in the proposing project's audit record. Skill learnings have their own integrity record beside the skills (`learnings-integrity.json`), so they travel with the repository, and content that does not match it is not loaded.
+
 **Gates are bound to code.** Test and review results are recorded against a git tree id, a fingerprint of the entire working tree. A pull request can be created only when the committed tree has that id. "Tests passed" can never refer to an earlier version of the change.
 
 **Write-ahead for external writes.** Before a ticket is created, the intent is saved. If the process dies mid-write, the next pass looks the ticket up by its idempotency marker before doing anything else.

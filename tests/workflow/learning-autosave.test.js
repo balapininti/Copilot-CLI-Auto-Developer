@@ -109,7 +109,7 @@ describe('learning auto-save (opt-in)', () => {
       const exitCode = await main([...argv, '--workspace', ws.root, '--project', P], { env: { AUTODEV_DISABLE_CREDENTIAL_STORE: '1', ...env }, stdout: (text) => { out.push(text); } });
       return { exitCode, envelope: JSON.parse(out[0]) };
     };
-    const propose = ['learn', 'propose', '--skill', 'testing', '--rule', 'When the integration stage runs, always start Docker first.', '--evidence', 'The stage failed twice on S-01001.', '--source', 'S-01001'];
+    const propose = ['learn', 'propose', '--scope', 'project', '--why-project', 'Only this project runs its integration stage in Docker.', '--skill', 'testing', '--rule', 'When the integration stage runs, always start Docker first.', '--evidence', 'The stage failed twice on S-01001.', '--source', 'S-01001'];
     assert.equal((await run([...propose, '--dry-run'])).envelope.data.wouldSaveWithoutReview, true);
     const saved = await run(propose);
     assert.equal(saved.envelope.data.status, 'saved-without-review', JSON.stringify(saved.envelope));

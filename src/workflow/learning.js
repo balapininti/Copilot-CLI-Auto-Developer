@@ -34,6 +34,7 @@ import { integrityFile, isApprovedContent, readIntegrity } from '../core/knowled
 import { containsSecret, redactString } from '../core/redact.js';
 import { atomicWriteFile, atomicWriteJson, ensureDir, readJson, safeId, withLock } from '../core/state-store.js';
 import { projectDir, stateDirFor } from '../core/workspace.js';
+import { applySkillLearning } from './skill-learning.js';
 
 /** Knowledge is filed per skill; these are the areas a learning can belong to. */
 export const KNOWLEDGE_AREAS = Object.freeze([
@@ -232,6 +233,8 @@ export async function proposeLearning(workspace, input) {
 export async function applyLearning(workspace, input) {
   const proposal = readJson(proposalFile(workspace, input.projectId, input.approvalId), /** @type {Record<string, any> | null} */ (null));
   if (!proposal) throw new AutoDevError(ErrorCodes.NOT_FOUND, `No staged learning for approval ${input.approvalId}.`);
+  // A learning staged for a skill is written to the skill, by its own write path.
+  if (proposal.scope === 'skill') return applySkillLearning(workspace, { ...input, proposal });
   const { payload } = proposal;
   const root = projectDir(workspace, input.projectId);
   const absolute = path.join(root, payload.targetPath);
