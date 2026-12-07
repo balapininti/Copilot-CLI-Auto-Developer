@@ -333,6 +333,7 @@
         "publishDocs": { "$ref": "#/definitions/policy" },
         "launchConfig": { "$ref": "#/definitions/policy", "description": "Whether an agent may record how a repository is started locally." },
         "createSkill": { "$ref": "#/definitions/policy", "description": "Whether an agent may create a skill for this project. A skill for every project always needs a person." },
+        "confirmPlan": { "enum": ["approval-required", "allowed"], "description": "approval-required: a person confirms the evaluated plan, and accepts its remaining P2 findings, before any commit. allowed: work goes on as soon as the evaluations pass." },
         "planReview": {
           "description": "required: no commit or pull request until the story's plan has been independently evaluated as ready. advisory: the evaluation is recorded but does not block.",
           "enum": ["required", "advisory"]

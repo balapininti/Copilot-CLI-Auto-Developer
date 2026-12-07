@@ -6,7 +6,7 @@ tools: ["read", "search", "execute"]
 
 # Plan Reviewer
 
-You evaluate a plan you did not write, before it is implemented. Your verdict decides whether implementation may start. Follow `.github/copilot-instructions.md` and the `plan-review` skill, which holds the evaluation instruction, the priority scale and the file format. Commands are written `autodev <command>`; run them as `node "$env:AUTODEV_HOME\scripts\autodev.mjs" <command>`. You have no edit tool.
+You evaluate a plan you did not write, before it is implemented. Your verdict decides whether implementation may start. Follow `.github/copilot-instructions.md` and the `plan-review` skill, which holds the evaluation instruction, the priority scale and the file format. Commands are written `autodev <command>`; run them as `node "$env:AUTODEV_HOME\scripts\autodev.mjs" <command>`. You have no edit tool: the review file is passed to `autodev plan review` on standard input (`--from-stdin findings`), as the skill shows.
 
 ## Procedure
 

@@ -251,6 +251,40 @@ export function validateSelect(sql, options) {
 const DEFAULT_SENSITIVE_COLUMN = /pass(word|wd)?|secret|token|ssn|social|tax_?id|card|cvv|iban|account_?n(o|um)|dob|birth|email|phone|address/i;
 
 /**
+ * A result is masked by column name, so a sensitive column must keep its name. This finds a select
+ * item that renames one or wraps it in an expression (PASSWORD AS X, SUBSTR(EMAIL, 1, 99)).
+ * @param {string} sql
+ * @param {string[]} [extraColumns]
+ * @returns {string | null} the offending select item, or null
+ */
+export function disguisedSensitiveColumn(sql, extraColumns = []) {
+  const extra = new Set(extraColumns.map((column) => column.toUpperCase()));
+  const text = String(sql).replace(/'(?:[^']|'')*'/g, "''");
+  const sensitive = (/** @type {string} */ word) => extra.has(word.toUpperCase()) || DEFAULT_SENSITIVE_COLUMN.test(word);
+  for (const match of text.matchAll(/\bselect\b([\s\S]*?)\bfrom\b/gi)) {
+    let depth = 0;
+    let item = '';
+    /** @type {string[]} */
+    const items = [];
+    for (const char of match[1]) {
+      if (char === '(') depth += 1;
+      if (char === ')') depth -= 1;
+      if (char === ',' && depth === 0) {
+        items.push(item);
+        item = '';
+      } else item += char;
+    }
+    items.push(item);
+    for (const raw of items) {
+      const part = raw.trim().replace(/^(distinct|all)\s+/i, '');
+      if (/^(\w+\.)?(\w+|\*)$/.test(part) || /^"[^"]+"$/.test(part)) continue; // a column by its own name
+      if ((part.match(/[A-Za-z_][\w$]*/g) ?? []).some(sensitive)) return part.slice(0, 80);
+    }
+  }
+  return null;
+}
+
+/**
  * Mask values in sensitive columns and cap long values.
  * @param {Array<Record<string, unknown>>} rows
  * @param {string[]} [extraColumns]

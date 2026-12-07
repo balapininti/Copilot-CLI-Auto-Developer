@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 
+import { decideApproval, getApproval, listApprovals } from '../../src/core/approvals.js';
 import { readAudit } from '../../src/core/audit.js';
 import { parseManifest } from '../../src/core/manifest.js';
 import { main } from '../../src/cli/main.js';
-import { BLOCKING_PRIORITIES, checkPlan, missingSections, normalizeFindings, planReviewRequired, planSettings, PLAN_SECTIONS, reviewPlan, showPlan, submitPlan } from '../../src/workflow/plan.js';
+import { BLOCKING_PRIORITIES, checkPlan, extendPlan, missingSections, normalizeFindings, planReviewRequired, planSettings, PLAN_SECTIONS, reviewPlan, showPlan, submitPlan } from '../../src/workflow/plan.js';
 import { loadRun } from '../../src/workflow/run-store.js';
 import { expectCode, fullManifest, tempWorkspace, writeProject } from '../helpers.js';
 
@@ -171,9 +172,10 @@ describe('plan', () => {
 
   test('a plan is ready only after the configured number of sign-offs in a row on the same text', async () => {
     const two = { passes: 2, maxRounds: 6 };
-    assert.deepEqual(planSettings(parseManifest('id: p\n').manifest), two);
-    assert.deepEqual(planSettings(parseManifest('id: p\nplanning:\n  readyPasses: 1\n  maxRounds: 4\n').manifest), { passes: 1, maxRounds: 4 });
-    assert.deepEqual(planSettings({}), { passes: 1, maxRounds: 6 });
+    assert.deepEqual(planSettings(parseManifest('id: p\n').manifest), { ...two, confirm: true });
+    assert.equal(planSettings(parseManifest('id: p\npolicies:\n  confirmPlan: allowed\n').manifest).confirm, false);
+    assert.deepEqual(planSettings(parseManifest('id: p\nplanning:\n  readyPasses: 1\n  maxRounds: 4\n').manifest), { passes: 1, maxRounds: 4, confirm: true });
+    assert.deepEqual(planSettings({}), { passes: 1, maxRounds: 6, confirm: false });
     assert.throws(() => parseManifest('id: p\nplanning:\n  readyPasses: 9\n'));
     const second = { 'tests': { status: 'ok', looked: 'Second reading: ran the planned test against the unchanged code in my head and it fails.' } };
 
@@ -196,6 +198,26 @@ describe('plan', () => {
     const changed = await submit(`${PLAN}\nA guest order is priced as a non-member. Zero-value orders are skipped.\n`);
     assert.equal(checkPlan(loadRun(ws.workspace, P, S), two).ok, false);
     assert.equal(changed.readyPasses, 0);
+  });
+
+  test('every evaluation counts against the round limit, and only a person extends it', async () => {
+    const settings = { passes: 2, maxRounds: 3, confirm: false };
+    const manifest = { planning: { readyPasses: 2, maxRounds: 3 }, policies: { confirmPlan: 'allowed' } };
+    let text = PLAN;
+    let plan = await submit(text);
+    for (let round = 1; round <= 3; round += 1) {
+      // Signed off with a P2 each time, and edited for it: without a limit this never ends.
+      await review({ planHash: plan.planHash, settings, findings: [{ priority: 'P2', area: 'tests', title: `Gap number ${round}`, detail: 'A test for this case is missing from the plan.' }], areas: areas({ tests: { status: 'findings', looked: `Round ${round}: compared the planned tests with the edge cases.` } }) });
+      text += `\nRound ${round}: a test for the gap is added.\n`;
+      plan = await submit(text);
+    }
+    await expectCode(() => review({ planHash: plan.planHash, settings }), 'GATE_FAILED');
+    await expectCode(() => extendPlan(ws.workspace, { projectId: P, storyId: S, manifest }), 'APPROVAL_REQUIRED');
+    const [request] = listApprovals(ws.workspace, P, { status: 'pending' });
+    await decideApproval(ws.workspace, { projectId: P, id: request.id, decision: 'approved', decidedBy: 'tester' });
+    const extended = await extendPlan(ws.workspace, { projectId: P, storyId: S, manifest, approvalId: request.id });
+    assert.equal(extended.rounds, 0);
+    assert.equal((await review({ planHash: plan.planHash, settings })).readyPasses, 1);
   });
 
   test('the command line carries the whole flow', async () => {
@@ -230,9 +252,18 @@ describe('plan', () => {
     assert.equal(copied.envelope.error.code, 'INVALID_ARGUMENT', 'the same evaluation recorded twice is not a second reading');
     fs.writeFileSync(findingsFile, JSON.stringify({ areas: areas({ 'edge-cases': { status: 'ok', looked: 'Second reading: traced a retried request and a guest order through price().' } }), findings: [] }));
     const confirmed = await run(['plan', 'review', '--story', S, '--plan-hash', hash, '--verdict', 'ready', '--reviewer', 'plan-reviewer', '--findings', findingsFile]);
-    assert.equal(confirmed.envelope.data.readiness.ok, true);
     assert.equal(confirmed.envelope.data.readyPasses, 2);
     assert.equal(confirmed.envelope.data.review.round, 3);
+    assert.match(confirmed.envelope.data.readiness.blockers[0].reason, /a person has not confirmed it/);
+    // The person's confirmation is an approval of exactly this plan text.
+    const asked = await run(['plan', 'confirm', '--story', S]);
+    assert.equal(asked.envelope.error.code, 'APPROVAL_REQUIRED');
+    const approvalId = asked.envelope.error.details.approvalId;
+    assert.match(JSON.stringify(getApproval(ws.workspace, P, approvalId)), /## Edge cases/, 'the person is shown the plan they confirm');
+    await decideApproval(ws.workspace, { projectId: P, id: approvalId, decision: 'approved', decidedBy: 'tester' });
+    const recorded = await run(['plan', 'confirm', '--story', S, '--approval', approvalId]);
+    assert.equal(recorded.envelope.data.confirmed, true);
+    assert.equal(recorded.envelope.data.readiness.ok, true);
     const shown = await run(['plan', 'show', '--story', S]);
     assert.match(shown.envelope.data.text, /## Edge cases/);
     const state = await run(['run', 'show', '--story', S]);

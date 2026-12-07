@@ -12,7 +12,7 @@ import path from 'node:path';
 import { hashOf } from './hash.js';
 import { redact } from './redact.js';
 import { AutoDevError, ErrorCodes } from './errors.js';
-import { atomicWriteJson, ensureDir, readJson, withLock } from './state-store.js';
+import { atomicWriteFile, atomicWriteJson, ensureDir, readJson, withLock } from './state-store.js';
 import { stateDirFor } from './workspace.js';
 
 const GENESIS = '0'.repeat(64);
@@ -76,7 +76,16 @@ export async function appendAudit(workspace, projectId, event) {
   const file = auditFile(workspace, projectId);
   ensureDir(path.dirname(file));
   return withLock(`${file}.lock`, () => {
-    const { entries, corruptLine } = readEntries(file);
+    let { entries, corruptLine } = readEntries(file);
+    if (corruptLine !== null && corruptLine === fs.readFileSync(file, 'utf8').split('\n').filter((line) => line.length > 0).length) {
+      // Only the last line is damaged: a write was cut short (power loss, a killed process). Keep a copy,
+      // drop the fragment and carry on; the record of the recovery is the next entry.
+      const lines = fs.readFileSync(file, 'utf8').split('\n').filter((line) => line.length > 0);
+      fs.writeFileSync(`${file}.torn-${Date.now()}`, `${lines.at(-1)}\n`, { mode: 0o600 });
+      atomicWriteFile(file, lines.slice(0, -1).map((line) => `${line}\n`).join(''));
+      ({ entries, corruptLine } = readEntries(file));
+      event = { ...event, details: { ...(event.details ?? {}), recoveredTornAuditLine: true } };
+    }
     if (corruptLine !== null) {
       throw new AutoDevError(
         ErrorCodes.INTEGRITY_VIOLATION,

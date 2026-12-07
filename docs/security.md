@@ -8,7 +8,7 @@ This document says what the framework enforces, how, and where the limits are.
 |---|---|
 | One project per session; no cross-project access | `core/project-context.js` (`resolveProjectScope`), per-project state folders |
 | Repositories cloned only from approved hosts; an existing clone must fetch from **and push to** the approved URL | `adapters/bitbucket/git.js` (`validateRepoUrl`, `ensureClone`, `pushUrlMatches`) |
-| Dirty working trees are never overwritten | `git.js`: no reset, clean, forced checkout or force push exists in the code |
+| Dirty working trees are never overwritten | `git.js`: no reset, clean, forced checkout or force push is run in a repository clone. The separate read-only copy of a deployed version (`workflow/deployed.js`) is checked out and cleaned by force, because nothing is ever edited there |
 | The story's release branch controls the base; missing branch is a blocker | `git.js` (`resolveBaseBranch`, `verifyReleaseBranch`) |
 | PR only after tests and two reviews pass for the exact code | `workflow/run-store.js` (`checkGates`), `workflow/pull-request.js` |
 | External writes follow the configured approval policy | `core/approvals.js` (`enforcePolicy`), called by every write path |
@@ -21,8 +21,8 @@ This document says what the framework enforces, how, and where the limits are.
 | A ticket read or written in a session must belong to one of the project's teams (when `agility.teamNames` is set) | `cli/commands/integrations.js` (`assertStoryInProject`) |
 | A change too large to read in full cannot pass the automated review | `adapters/review/checks.js` (`diff-not-fully-reviewed`) |
 | Secrets never in manifests, logs, results, tickets or evidence | `core/manifest.js` (refuses), `core/redact.js` (masks), `adapters/review/checks.js` (blocks commits) |
-| No commit or pull request without an independently evaluated plan | `workflow/plan.js` |
-| No learning without approval of the exact text | `workflow/learning.js`, `core/knowledge-integrity.js` |
+| No commit or pull request through the CLI without a plan that was evaluated twice and, unless `policies.confirmPlan` is `allowed`, confirmed by a person | `workflow/plan.js` |
+| A learning is written only by the CLI, which checks the text (secrets, personal data, text that orders the reader to set rules aside) and records its hash; with `learning.persistence: explicit-approval-only` a person approves the exact text first | `workflow/learning.js`, `core/rule-text.js`, `core/knowledge-integrity.js` |
 | No baseline end-to-end scenario added or changed without approval; nothing sensitive kept from a HAR | `workflow/scenarios.js` |
 | Tamper-evident audit trail | `core/audit.js` (hash chain; `autodev audit verify`) |
 
@@ -58,7 +58,8 @@ End-to-end scenarios (`projects/<id>/scenarios/`) follow the same model, for a d
 
 `.github/hooks/autodev.json` runs `scripts/hooks/pre-tool-use.mjs` before each tool call (policy in `src/core/hook-policy.js`). It denies:
 
-- file edits anywhere except `projects/<id>/repos/` (the framework itself, `project.yaml`, guidelines, knowledge, `state/` and any `.git` folder are off limits);
+- file edits anywhere except the session project's `repos/` folders, its drafts folders and the temporary folder. The framework itself, `project.yaml`, guidelines, knowledge, `state/`, any `.git` folder, another project's folder and everything else on the machine are off limits. Paths are compared after following links and without regard to case;
+- a tool it does not know by name that names a file, unless the tool is plainly a reader;
 - shell commands (including input sent to a running shell) that decide approvals, change or bypass the session's project and workspace binding, read the credential store, push or rewrite git history, change git remotes or configuration, skip hooks, disable TLS validation, call project systems directly (`curl`, `Invoke-WebRequest`, native `db2`), or deploy and publish.
 
 `autodev discovery install` installs the hook at user level alongside the agents and skills.
@@ -67,9 +68,17 @@ The hook policy is unit-tested. **It has not been exercised inside a live, signe
 
 ## Threat model and honest limits
 
-The agent runs as you, on your machine. Any control that lives on the same machine, under the same account, is a strong guard rail and not a hard boundary.
+The agent runs as you, on your machine. The agent, the CLI, the state files and the credential store are all under one account, so every control here is a guard rail against mistakes and against an agent that has been misled by what it read. None of them is a boundary against an agent that sets out to get round them. A review of the code in December 2026 confirmed these routes, and they remain open by design or by decision:
 
-- An agent that was determined to bypass the approval store could, in principle, write an approval record directly with a shell command the hook does not recognise. The hook, the terminal check and the session check make that hard and visible (the audit log would not contain a matching human decision), not impossible.
+- **Secret values are within the agent's reach.** The CLI reads them from the credential store, and so can any program the agent runs under your account; a server or a test the agent starts receives the values its launch configuration names. This is accepted for a developer's own machine. It is the reason for the first rule in the list below: store only tokens whose loss you can live with.
+- **Service addresses come from environment variables.** A command run with a different address sends the stored token there. Also accepted for a developer's machine, for the same reason.
+- **An approval can be forged.** The check that an approval was typed by a person at a terminal is made by the CLI. A script that calls the approval code directly, or gives the CLI a terminal of its own, passes it and leaves an ordinary-looking audit entry. The hook refuses the ways of doing this that it knows; it cannot know them all.
+- **The hook reads commands as text.** A refused command placed in a script file inside a repository and then run, or assembled from pieces, is not recognised. The shell rules catch accidents and the obvious, not intent.
+- **`git commit` and other plain git commands are not gated**, only `autodev repo commit` and `autodev pr create` are. Branch protection on the server is what stops an unreviewed commit from mattering.
+
+A fix for the first three needs the CLI to run as a different account or service from the agent, so that the agent can ask for an action but cannot read the state or the credentials. That is not built.
+
+- An agent that was determined to bypass the approval store could write an approval record directly with a shell command the hook does not recognise. The hook, the terminal check and the session check stop it happening by accident; they do not make it hard for an agent that intends it (the audit log would not contain a matching human decision), not impossible.
 - Pattern-based checks (the SQL guard, the review rules, the hook rules, redaction) are conservative filters. They are not parsers and they are not complete.
 - **The plan evaluation is recorded by whoever runs `plan review`.** The same limit as the code review below applies: the command refuses the name `auto-developer`, refuses a ready verdict with a P0 or P1 finding and requires a statement of what was checked, but it cannot prove who evaluated the plan or how carefully. The user sees the plan and its findings before confirming it; that confirmation is the real control.
 - **The independent review is recorded by whoever runs `review record`.** The command refuses the name `auto-developer` and refuses a pass while automated blockers remain, but it cannot prove who the reviewer was. An agent could record a review under another name. Treat the recorded review as one input: the person approving the pull request sees the reviewer's name and notes in the PR content they approve, and Bitbucket's own required reviewers remain the real control.

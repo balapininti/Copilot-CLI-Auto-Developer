@@ -209,7 +209,7 @@ describe('db2 client with an injected driver', () => {
   });
 
   test('listTables queries SYSCAT for an upper-cased project schema', async () => {
-    const driver = fakeDriver([{ TABNAME: 'ORDERS', TYPE: 'T', CARD: 10, REMARKS: null }]);
+    const driver = fakeDriver([{ TABNAME: 'ORDERS', TYPE: 'T', ROW_COUNT: 10, REMARKS: null }]);
     const result = await listTables(manifestWith(), 'app', options(driver));
     assert.deepEqual(result.schemas, ['SYSCAT']);
     assert.deepEqual(driver.log.queries[0].params, ['APP']);

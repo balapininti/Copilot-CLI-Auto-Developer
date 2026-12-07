@@ -39,7 +39,7 @@ import { getIncident, listIncidents, readCheckpoint, saveIncident } from '../mon
 import { createLiveSources } from '../monitoring/sources.js';
 import { runOnce } from '../monitoring/worker.js';
 import { applyLearning, proposeLearning, verifyKnowledge } from './learning.js';
-import { planSettings, reviewPlan, submitPlan } from './plan.js';
+import { confirmPlan, planSettings, reviewPlan, submitPlan } from './plan.js';
 import { createPullRequest } from './pull-request.js';
 import { addHistory, checkGates, loadRun, recordGate, repoState, updateRun } from './run-store.js';
 
@@ -325,7 +325,12 @@ export async function runDemo(options = {}) {
       areas: { ...DEMO_PLAN_AREAS, 'edge-cases': { status: 'ok', looked: 'Second reading: an order with no customer, an empty order and a repeated request.' } },
       settings: planSettings(manifest),
     });
-    check('a confirming evaluation with no P0 or P1 findings makes the plan ready', planConfirmed.readiness.ok && planConfirmed.readyPasses === 2);
+    check('two sign-offs are still not enough: a person confirms the plan', planConfirmed.readiness.ok === false && planConfirmed.readyPasses === 2);
+    const planRequest = await expectError('confirming the plan asks a person', 'APPROVAL_REQUIRED', () => confirmPlan(workspace, { projectId: ORDERS, storyId: STORY, manifest }));
+    const planApprovalId = String(/** @type {any} */ (planRequest?.details)?.approvalId);
+    await approve(planApprovalId);
+    const planGo = /** @type {any} */ (await confirmPlan(workspace, { projectId: ORDERS, storyId: STORY, manifest, approvalId: planApprovalId }));
+    check('a confirmed plan is ready', planGo.readiness.ok && planGo.confirmed);
 
     // Implement the change (in a real session the agent edits these files).
     fs.writeFileSync(path.join(repoPath, 'src', 'pricing.js'), PRICING_V2);
@@ -372,7 +377,7 @@ export async function runDemo(options = {}) {
     // ----------------------------------------------------------- pull request
     area = 'pull request';
     const dry = await createPullRequest(workspace, { ...prInput, dryRun: true });
-    check('dry run reports the PR it would create and writes nothing', dry.dryRun === true && server.state.pullRequests.length === 0 && listApprovals(workspace, ORDERS).length === 0);
+    check('dry run reports the PR it would create and writes nothing', dry.dryRun === true && server.state.pullRequests.length === 0 && listApprovals(workspace, ORDERS, { status: 'pending' }).length === 0);
     const needsApproval = await expectError('creating the PR requires approval', 'APPROVAL_REQUIRED', () => createPullRequest(workspace, prInput));
     const remoteBranches = (await runChecked('git', ['ls-remote', '--heads', pathToFileURL(bare).href])).stdout;
     check('nothing was pushed or created while approval is pending', server.state.pullRequests.length === 0 && !remoteBranches.includes('feature/'));

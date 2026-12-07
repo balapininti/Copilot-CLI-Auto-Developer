@@ -132,8 +132,10 @@ project resolve -> session select
    -> plan check          looked-up facts: named files and identifiers, unmentioned callers,
                           criteria the plan may skip
    -> plan-reviewer       evaluates nine areas against the ticket and the code, findings P0 to P4;
-                          records "ready" for that exact plan text, or sends it back (up to 3 rounds)
-   -> (plan confirmed by the user)
+                          records "ready" for that exact plan text, or sends it back; a signed-off plan is evaluated once more
+                          (every evaluation counts against planning.maxRounds, six by default)
+   -> plan confirm        the user confirms exactly that plan and accepts its P2 findings
+                          (skipped when policies.confirmPlan is "allowed")
    -> edit code           the agent, inside projects/<id>/repos only
    -> test run            records gate "tests"              (tree id)
       scenario run        affected end-to-end scenarios; evidence, not a gate
@@ -143,7 +145,7 @@ project resolve -> session select
    -> pr create           gates checked against the commit, then the createPR policy,
                           then push + open PR. Never merged.
    -> learn suggest       what went wrong on this story and what keeps recurring;
-                          a rule is proposed for approval, or the signal is dismissed
+                          a rule is saved (or, where the project asks, proposed for approval), or the signal is dismissed
    -> report
 ```
 

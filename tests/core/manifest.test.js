@@ -163,7 +163,7 @@ describe('parseManifest: accepted manifests', () => {
     const { manifest } = parseManifest('id: p\n');
     assert.deepEqual(manifest.policies, {
       createPR: 'approval-required', createDefect: 'approval-required', updateTicket: 'approval-required',
-      schemaChanges: 'approval-required', dbWrites: 'prohibited', planReview: 'required', publishDocs: 'approval-required', launchConfig: 'approval-required', createSkill: 'allowed', productionChanges: 'prohibited',
+      schemaChanges: 'approval-required', dbWrites: 'prohibited', planReview: 'required', publishDocs: 'approval-required', launchConfig: 'approval-required', createSkill: 'allowed', confirmPlan: 'approval-required', productionChanges: 'prohibited',
     });
     assert.equal(manifest.database.writeAccess, false);
     assert.equal(manifest.monitoring.enabled, false);

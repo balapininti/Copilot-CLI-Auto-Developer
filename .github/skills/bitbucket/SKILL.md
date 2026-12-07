@@ -16,12 +16,16 @@ Use these commands for repository operations instead of raw `git` for anything t
 | State of a clone | `autodev repo status --repo <name>` |
 | Get the latest code before reading it | `autodev repo refresh [--repo <name>]` |
 | Clone/reuse, verify release branch, create feature branch | `autodev repo prepare --story <S-…> --repo <name>` |
+| Go back to a story's branch after the clone was used for something else | `autodev repo prepare --story <S-…> --repo <name>` again: it switches back and keeps the commits and recorded checks (`resumed: true`). `--new-branch` starts a fresh one instead |
+| Drop a prepared repository that needs no change after all | `autodev repo release --story <S-…> --repo <name> --reason "…"` |
 | Full diff against the release branch | `autodev repo diff --story <S-…> --repo <name>` |
 | Commit on the feature branch | `autodev repo commit --story <S-…> --repo <name> --message "<S-…>: …"` |
 | Push and open the pull request | `autodev pr create --story <S-…> --repo <name> [--risks "…"] [--dependencies "…"] [--approval <id>]` |
 | What is done and what is still gating | `autodev run show --story <S-…>` |
 
 **Always work from the latest code.** `repo prepare` fetches from the remote every time and creates the story's own branch from the release branch as it is on the remote at that moment; one story, one new branch, never a branch left over from other work. When a story is picked up again it reports `releaseBranchMovedBy`: if that is not 0, tell the user and check the plan against the new commits. For work that is not a story (an investigation, a question, a review of what is there), run `repo refresh` first; if it reports a repository as not up to date, say so in your report.
+
+`CONFLICT` from `repo prepare` means the clone holds another story's unfinished work (its branch, no pull request yet). One clone serves every story of the project, so finish or hand off that story first; never move its changes yourself.
 
 `repo prepare` needs the story to have been read first (`autodev agility story <S-…>`), because the release branch comes from the story.
 

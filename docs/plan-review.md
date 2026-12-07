@@ -14,8 +14,9 @@ plan-reviewer    evaluates it; records verdict and findings P0 to P4   plan revi
    not ready    ->  author resolves every P0 and P1, resubmits; evaluated again from the start
    signed off   ->  evaluated once more, by a new run of the reviewer, on the same text
                     (a new P0 or P1 sends it back; any edit to the plan starts the count again)
-   ready        ->  two sign-offs in a row: you see the plan, the P2 findings and what could not be verified, and confirm
-   still not ready after six evaluations  ->  you decide
+   two sign-offs in a row  ->  plan confirm: you see the plan, the P2 findings and what could not be verified,
+                               and confirm in your own terminal (an approval of exactly that plan text)
+   six evaluations used, whatever their verdicts  ->  you decide; plan extend asks you for more
 auto-developer   implements, tests, reviews, commits                   repo commit is refused unless the plan is ready
 ```
 
@@ -104,6 +105,8 @@ The starting point was: *"Evaluate the following plan for a code change… Ident
 | A finding filed under an area must agree with the checklist | `plan review` |
 | A plan is ready only after `planning.readyPasses` sign-offs in a row on the same text (default 2); a not-ready verdict or an edit starts the count again | `plan review`, `plan submit` |
 | A confirming sign-off that repeats the previous checklist word for word is refused | `plan review` |
+| Every evaluation counts against `planning.maxRounds`; at the limit no further evaluation is recorded until a person allows more | `plan review`, `plan extend` |
+| A person confirms the evaluated plan, bound to its hash, before any commit (unless `policies.confirmPlan: allowed`) | `plan confirm`, `repo commit`, `pr create` |
 | The author cannot record the evaluation | `plan review` refuses the reviewer name `auto-developer` |
 | No commit and no pull request while the current plan is missing, unevaluated, stale, not ready or short of its sign-offs | `repo commit`, `pr create` (gate `plan-review`) |
 | Every submission and evaluation is in the audit log | `autodev audit show --action plan` |
@@ -158,9 +161,11 @@ planning:
 
 Each evaluation is a full run of the reviewer, so a higher number costs time and model usage on every story.
 
+P2 findings do not send a plan back. They are shown to the person who confirms the plan, who accepts them or asks for a revision. The author is told not to edit a signed-off plan for them, because any edit starts the evaluations again.
+
 ## Limits
 
-- **The reviewer is another agent, not a person.** It will miss things and will sometimes be wrong. You confirm the plan after the evaluation, and that is the real control.
+- **The reviewer is another agent, not a person.** It will miss things and will sometimes be wrong. You confirm the plan after the evaluation (`plan confirm`), and that is the real control. With `policies.confirmPlan: allowed`, as an unattended run needs, that control is gone and the two evaluations are all there is.
 - **A second evaluation is only as independent as the run that makes it.** It is the same agent and model, started again. The framework refuses a word-for-word copy of the previous checklist, but cannot prove the plan was read again.
 - **Identity is self-declared.** The framework cannot prove which agent recorded an evaluation, or how carefully. See [security.md](security.md).
 - **A good plan is not a good change.** The plan gate does not replace tests or code review; those run afterwards on the code itself.

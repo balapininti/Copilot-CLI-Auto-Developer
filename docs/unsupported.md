@@ -52,7 +52,7 @@ Treat each row as unverified until a real, authorized call through it has succee
 | Browser fallback for DB2 | DB2 uses native authentication only | `AUTH_REQUIRED` when no connection profile is stored |
 | DB2 writes, DDL and migrations | Default policy `dbWrites: prohibited`; no write path exists in the adapter | Schema changes travel in the pull request after explicit authorization |
 | Merging pull requests, deploying, production remediation | Prohibited; the manifest schema cannot enable them | Not implemented |
-| Automatic (unapproved) learning | Requirement | `learn propose` → person approves → `learn apply` |
+| Learning that a person approves first | Off by default: rules are saved without review | Set `learning.persistence: explicit-approval-only`; then `learn propose` → person approves → `learn apply` |
 | Typing credentials, automating MFA, exporting cookies | Would bypass corporate authentication | The user signs in themselves in a headed Edge window |
 | Webhook or event-driven monitoring triggers | Needs an inbound endpoint and explicit organizational approval | Scheduled passes via Windows Task Scheduler |
 | A long-running monitoring daemon | Short, restart-safe passes are simpler to operate and reason about | One bounded pass per scheduled run |

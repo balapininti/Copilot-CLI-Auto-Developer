@@ -374,6 +374,23 @@ async function branchExists(repoPath, branch) {
 }
 
 /**
+ * Go back to a story branch that already exists in the clone. Never with uncommitted changes.
+ * @param {{ repoPath: string, name: string, branch: string }} input
+ * @returns {Promise<boolean>} false when the branch does not exist locally
+ */
+export async function switchToExistingBranch(input) {
+  assertBranchName(input.branch);
+  const local = await runCommand('git', ['show-ref', '--verify', '--quiet', `refs/heads/${input.branch}`], { cwd: input.repoPath });
+  if (local.exitCode !== 0) return false;
+  const state = await inspectRepo(input.repoPath);
+  if (state.dirty) {
+    throw new AutoDevError(ErrorCodes.DIRTY_WORKTREE, `"${input.name}" has uncommitted changes on "${state.currentBranch}". They were left untouched; commit, stash or move them yourself before going back to "${input.branch}".`, { details: { repository: input.name, changes: state.changes } });
+  }
+  await git(['switch', input.branch], input.repoPath, { what: 'git switch' });
+  return true;
+}
+
+/**
  * Create a new, uniquely named feature branch from the release branch.
  * @param {{ repoPath: string, name: string, baseBranch: string, storyId: string, title: string, pattern: string, protectedBranches: string[], dryRun?: boolean }} input
  */
@@ -453,7 +470,9 @@ export async function diffAgainstBase(repoPath, baseBranch) {
   await verifyReleaseBranch(repoPath, baseBranch);
   const mergeBase = (await git(['merge-base', `origin/${baseBranch}`, 'HEAD'], repoPath)).stdout.trim();
   return withWorktreeIndex(repoPath, async (env) => {
-    const base = ['diff', '--cached', '--no-ext-diff', '--no-color', '--find-renames'];
+    // A renamed file is listed as one removed and one added, and names are printed as they are, so that
+    // the list of changed files and the patch always name the same paths.
+    const base = ['-c', 'core.quotePath=false', 'diff', '--cached', '--no-ext-diff', '--no-color', '--no-renames'];
     const patchRun = await runChecked('git', [...base, '--unified=3', mergeBase, '--'], {
       cwd: repoPath,
       env: { ...process.env, ...env },

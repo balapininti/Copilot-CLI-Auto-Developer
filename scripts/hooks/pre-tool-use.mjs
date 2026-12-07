@@ -16,6 +16,7 @@ try {
   decision = evaluateToolCall(JSON.parse(raw), {
     automationRoot: AUTOMATION_ROOT,
     workspaceRoot: resolveWorkspace().root,
+    projectId: process.env.AUTODEV_PROJECT || null,
   });
 } catch {
   decision = { decision: 'deny', reason: 'The hook could not read the tool call, so it was refused.' };

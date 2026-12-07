@@ -17,7 +17,7 @@
 import { AutoDevError, ErrorCodes } from '../../core/errors.js';
 import { isMissing } from '../../core/manifest.js';
 import { getSecret } from '../../core/secrets.js';
-import { assertIdentifier, redactRows, validateSelect } from './guard.js';
+import { assertIdentifier, disguisedSensitiveColumn, redactRows, validateSelect } from './guard.js';
 
 /**
  * @param {string} profile
@@ -117,6 +117,12 @@ export async function runSelect(manifest, query, options = {}) {
   const database = manifest.database;
   const params = query.params ?? [];
   const checked = validateSelect(query.sql, { allowedSchemas: database.schemas, params, allowCatalog: options.allowCatalog === true });
+  if (options.allowCatalog !== true) {
+    const disguised = disguisedSensitiveColumn(checked.sql, database.redactColumns);
+    if (disguised) {
+      throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `"${disguised}" renames or transforms a column that is masked in results. Select such a column by its own name, so that it can be masked.`);
+    }
+  }
   const requested = query.maxRows ?? database.maxRows;
   if (!Number.isInteger(requested) || requested < 1) {
     throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'maxRows must be a whole number of at least 1.');
@@ -152,7 +158,7 @@ export async function listTables(manifest, schema, options = {}) {
   return runSelect(
     manifest,
     {
-      sql: 'SELECT TABNAME, TYPE, CARD, REMARKS FROM SYSCAT.TABLES WHERE TABSCHEMA = ? ORDER BY TABNAME',
+      sql: 'SELECT TABNAME, TYPE, CARD AS ROW_COUNT, REMARKS FROM SYSCAT.TABLES WHERE TABSCHEMA = ? ORDER BY TABNAME',
       params: [name],
     },
     { ...options, allowCatalog: true },

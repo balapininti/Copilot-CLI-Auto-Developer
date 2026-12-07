@@ -116,7 +116,7 @@ describe('pull-request: gating order against the mock and a file remote', () => 
     const treeId = await ctx.passGates();
     await recordGate(ctx.workspace, { projectId: P, storyId: STORY, repo: REPO, gate: 'independent-review', treeId, passed: false, summary: { verdict: 'fail' } });
     const error = await expectCode(() => createPullRequest(ctx.workspace, ctx.input), 'GATE_FAILED');
-    assert.deepEqual(error.details.blockers, [{ gate: 'independent-review', reason: 'Did not pass.' }]);
+    assert.deepEqual(error.details.blockers, [{ gate: 'independent-review', reason: 'Did not pass for this code. The code has to change before it is run again.', failedForThisCode: true }]);
   });
 
   test('3. gates that passed for an earlier tree are stale after a new commit', async () => {

@@ -85,6 +85,7 @@ export function applyDefaults(manifest) {
     publishDocs: 'approval-required',
     launchConfig: 'approval-required',
     createSkill: 'allowed',
+    confirmPlan: 'approval-required',
     ...m.policies,
     productionChanges: 'prohibited',
   };

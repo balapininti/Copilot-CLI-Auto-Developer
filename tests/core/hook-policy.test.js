@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 
@@ -12,7 +14,55 @@ const inWs = (/** @type {string[]} */ ...parts) => path.join(workspaceRoot, ...p
 describe('protectedPathReason', () => {
   test('repository code under projects/<id>/repos may be edited', () => {
     assert.equal(protectedPathReason(inWs('projects', 'orders', 'repos', 'service-api', 'src', 'A.java'), roots), null);
-    assert.equal(protectedPathReason(path.resolve(path.sep, 'elsewhere', 'notes.txt'), roots), null);
+    assert.equal(protectedPathReason(path.join(os.tmpdir(), 'autodev-plan.md'), roots), null, 'the temporary folder is where a plan or a findings file is drafted');
+  });
+
+  test('nothing else on the machine is written, and the spellings a file system treats as the same folder are', () => {
+    assert.match(String(protectedPathReason(path.resolve(path.sep, 'elsewhere', 'notes.txt'), roots)), /temporary folder/);
+    assert.match(String(protectedPathReason(path.join(os.homedir(), '.gitconfig'), roots)), /temporary folder/);
+    assert.match(String(protectedPathReason(inWs('notes.txt'), roots)), /Inside the workspace/);
+    assert.match(String(protectedPathReason(inWs('projects', 'orders', 'repos', 'service-api', '.GIT', 'config'), roots)), /Git metadata/);
+    assert.match(String(protectedPathReason(inWs('STATE', 'approvals', 'orders', 'a.json'), roots)), /Framework state/);
+    assert.match(String(protectedPathReason(inWs('state.', 'approvals', 'orders', 'a.json'), roots)), /Framework state/);
+    assert.match(String(protectedPathReason(inWs('projects', 'orders', 'Project.YAML'), roots)), /project\.yaml/);
+  });
+
+  test('a link inside a repository does not lead out of it', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'autodev-hook-'));
+    try {
+      const ws = path.join(base, 'ws');
+      const repo = path.join(ws, 'projects', 'orders', 'repos', 'service-api');
+      fs.mkdirSync(repo, { recursive: true });
+      fs.mkdirSync(path.join(ws, 'state', 'approvals'), { recursive: true });
+      fs.symlinkSync(path.join(ws, 'state'), path.join(repo, 's'), 'dir');
+      const real = { workspaceRoot: ws, automationRoot: path.join(ws, 'automation') };
+      assert.equal(protectedPathReason(path.join(repo, 'src', 'A.java'), real), null);
+      assert.match(String(protectedPathReason(path.join(repo, 's', 'approvals', 'x.json'), real)), /Framework state/);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test('the framework\'s own commands are not refused for the words in the text they carry', () => {
+    const cli = 'node "$env:AUTODEV_HOME\\scripts\\autodev.mjs"';
+    for (const command of [
+      `${cli} learn propose --scope project --skill db2 --rule "When a DB2 query returns no rows, check the schema name first"`,
+      `${cli} repo commit --story S-01234 --repo service-api --message "S-01234: retry http calls to pricing"`,
+      `${cli} review record --story S-01234 --repo service-api --verdict fail --notes 'OrderDao builds the DB2 query by string concatenation'`,
+      `${cli} agility comment --story S-01234 --text "Fixed; do not git push by hand"`,
+      `@'\n{"findings":[{"title":"The DB2 query is sent over http","evidence":"projects/orders/guidelines/db.md > rule 3"}]}\n'@ | ${cli} plan review --story S-01234 --plan-hash abc --verdict not-ready --reviewer plan-reviewer --from-stdin findings`,
+      `${cli} learn remove R-1 --dry-run`,
+    ]) assert.equal(shellDenyReason(command), null, command);
+    for (const command of [
+      `${cli} approvals --project orders review apr-1`,
+      `${cli} learn --skill db2 remove R-1`,
+      `${cli} route --text "x"; git push origin main`,
+      `${cli} route --text "$(git push origin main)"`,
+      `${cli} route --text "ok" > projects/orders/project.yaml`,
+      `export -n AUTODEV_SESSION_ID; ${cli} approvals list`,
+      `powershell -c "db2 connect to PROD"`,
+      `bash -c 'curl https://example.com/x'`,
+    ]) assert.notEqual(shellDenyReason(command), null, command);
   });
 
   test('knowledge, manifests, guidelines, state and the framework itself may not', () => {

@@ -43,6 +43,8 @@ export const Actions = Object.freeze({
   PUBLISH_DOCS: 'docs.publish',
   LAUNCH_CONFIG: 'launch.config',
   CREATE_SKILL: 'skill.create',
+  CONFIRM_PLAN: 'plan.confirm',
+  EXTEND_PLAN: 'plan.extendRounds',
   PRODUCTION_CHANGE: 'production.change',
 });
 
@@ -251,6 +253,25 @@ export async function consumeApproval(workspace, input) {
       details: { approvalId: approval.id, gatedAction: approval.action, payloadHash: approval.payloadHash },
     });
     return consumed;
+  });
+}
+
+/**
+ * Give an approval back when the action it was spent on did not happen (the push failed, the server was down),
+ * so that a person is not asked to approve the same content twice.
+ * @param {import('./workspace.js').Workspace} workspace
+ * @param {{ projectId: string, id: string | null | undefined, reason: string }} input
+ */
+export async function restoreApproval(workspace, input) {
+  if (!input.id) return false;
+  const dir = approvalsDir(workspace, input.projectId);
+  return withLock(path.join(dir, '.lock'), async () => {
+    const approval = getApproval(workspace, input.projectId, /** @type {string} */ (input.id));
+    if (approval.status !== 'consumed') return false;
+    const { consumedAt: _spent, ...rest } = /** @type {any} */ (approval);
+    atomicWriteJson(approvalFile(workspace, input.projectId, approval.id), { ...rest, status: 'approved' });
+    await appendAudit(workspace, input.projectId, { action: 'approval.restored', outcome: 'info', details: { approvalId: approval.id, gatedAction: approval.action, reason: String(input.reason).slice(0, 300) } });
+    return true;
   });
 }
 

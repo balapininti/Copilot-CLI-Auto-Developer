@@ -13,7 +13,7 @@
 
 import * as bitbucket from '../adapters/bitbucket/api.js';
 import * as git from '../adapters/bitbucket/git.js';
-import { Actions, enforcePolicy } from '../core/approvals.js';
+import { Actions, enforcePolicy, restoreApproval } from '../core/approvals.js';
 import { appendAudit } from '../core/audit.js';
 import { createTransport } from '../core/auth.js';
 import { AutoDevError, ErrorCodes } from '../core/errors.js';
@@ -83,6 +83,17 @@ export async function createPullRequest(workspace, input) {
     throw new AutoDevError(ErrorCodes.GATE_FAILED, `No feature branch has been prepared for ${repoName} on story ${storyId}. Run: autodev repo prepare`);
   }
 
+  // The text given with the first request is kept, so that asking again after the approval sends exactly what was approved.
+  const kept = state.prText ?? {};
+  const given = { risks: input.risks ?? null, dependencies: input.dependencies ?? null, title: input.title ?? null };
+  input = { ...input, risks: given.risks ?? kept.risks ?? null, dependencies: given.dependencies ?? kept.dependencies ?? null, title: given.title ?? kept.title ?? null };
+  // Kept only when a request is being made, never when an approval is being used: that call must not change what later calls send.
+  if (!input.dryRun && !input.approvalId && (given.risks || given.dependencies || given.title)) {
+    await updateRun(workspace, projectId, storyId, (current) => {
+      repoState(current, repoName).prText = { risks: input.risks, dependencies: input.dependencies, title: input.title };
+    });
+  }
+
   const status = await git.inspectRepo(repoPath);
   if (!status.isRepo) throw new AutoDevError(ErrorCodes.NOT_FOUND, `No clone of "${repoName}" exists.`);
   if (status.currentBranch !== state.featureBranch) {
@@ -139,10 +150,20 @@ export async function createPullRequest(workspace, input) {
   });
   if (!gate.proceed) return { dryRun: true, wouldCreate: payload };
 
-  await git.pushBranch({
-    repoPath, name: repoName, branch: state.featureBranch, protectedBranches: manifest.branching.protected,
-    approvedUrl: git.approvedRepoUrl(manifest, repo, input.env),
-  });
+  try {
+    // What is pushed is the commit that was checked and approved, not whatever the branch points at by now.
+    const now = await git.inspectRepo(repoPath);
+    if (now.headSha !== status.headSha || now.currentBranch !== state.featureBranch) {
+      throw new AutoDevError(ErrorCodes.GATE_FAILED, `"${repoName}" changed while the pull request was being opened. Nothing was pushed; run the gates for the current code and request the pull request again.`);
+    }
+    await git.pushBranch({
+      repoPath, name: repoName, branch: state.featureBranch, protectedBranches: manifest.branching.protected,
+      approvedUrl: git.approvedRepoUrl(manifest, repo, input.env),
+    });
+  } catch (error) {
+    await restoreApproval(workspace, { projectId, id: gate.approvalId, reason: `push failed: ${/** @type {Error} */ (error).message}` }).catch(() => false);
+    throw error;
+  }
 
   /** @type {Record<string, any>} */
   let pr;
@@ -154,7 +175,11 @@ export async function createPullRequest(workspace, input) {
       await transport.close();
     }
   } catch (error) {
-    if (!(error instanceof AutoDevError) || (error.code !== ErrorCodes.AUTH_REQUIRED && error.code !== ErrorCodes.NOT_CONFIGURED)) throw error;
+    if (!(error instanceof AutoDevError) || (error.code !== ErrorCodes.AUTH_REQUIRED && error.code !== ErrorCodes.NOT_CONFIGURED)) {
+      // The branch is pushed but no pull request exists. The approval covers the same content, so it can be used again.
+      await restoreApproval(workspace, { projectId, id: gate.approvalId, reason: `pull request not created: ${/** @type {Error} */ (error).message}` }).catch(() => false);
+      throw error;
+    }
     // Without an API token the branch is pushed and the user opens the PR themselves.
     const baseUrl = envValue(manifest.bitbucket.baseUrlEnv, input.env);
     pr = {
