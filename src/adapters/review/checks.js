@@ -66,7 +66,7 @@ export function parseDiff(patch) {
     } else if (line.startsWith('Binary files ') || line.startsWith('GIT binary patch')) {
       current.isBinary = true;
     } else if (line.startsWith('+++ b/')) {
-      current.path = line.slice(6);
+      current.path = line.slice(6).replace(/\t$/, ''); // git ends a name that contains a space with a tab
     } else if (line.startsWith('@@')) {
       const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       newLine = Number(hunk?.[2] ?? 1);
@@ -108,7 +108,7 @@ const LINE_RULES = [
   },
   {
     rule: 'test-disabled',
-    severity: 'major',
+    severity: 'blocker',
     pattern: /@Disabled\b|@Ignore\b|\b(describe|it|test)\.(skip|only)\(|\bxit\(|\bxdescribe\(/,
     message: 'A test is disabled or focused. Remove it or justify it in the PR.',
   },

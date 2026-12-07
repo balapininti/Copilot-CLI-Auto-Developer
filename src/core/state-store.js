@@ -121,7 +121,15 @@ export async function withLock(lockFile, fn, options = {}) {
     } catch (error) {
       if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error;
       if (isStale(lockFile, staleMs)) {
-        fs.rmSync(lockFile, { force: true });
+        // Two waiters can both find the lock abandoned. Only the one whose rename succeeds removes it,
+        // so the other cannot delete the lock the first has just taken.
+        const aside = `${lockFile}.${process.pid}.${randomUUID()}.stale`;
+        try {
+          fs.renameSync(lockFile, aside);
+          fs.rmSync(aside, { force: true });
+        } catch {
+          // someone else took it over first
+        }
         continue;
       }
       if (Date.now() >= deadline) {
@@ -147,27 +155,32 @@ export async function withLock(lockFile, fn, options = {}) {
  * @param {number} staleMs
  */
 function isStale(lockFile, staleMs) {
+  let old;
   try {
-    if (Date.now() - fs.statSync(lockFile).mtimeMs > staleMs) return true;
+    old = Date.now() - fs.statSync(lockFile).mtimeMs > staleMs;
   } catch {
-    return true;
+    return false; // gone already: the next attempt to create it decides
   }
   // The owner recorded its process id. If that process no longer exists (it
-  // was killed, or the machine restarted), the lock is abandoned.
+  // was killed, or the machine restarted), the lock is abandoned. A process
+  // that is still running keeps its lock however long it has held it.
   try {
     const owner = JSON.parse(fs.readFileSync(lockFile, 'utf8')).owner;
     const pid = Number(String(owner).split(':')[0]);
-    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+    // Held by this very process: it is running, so the lock is in use (another call here holds it).
+    if (pid === process.pid) return false;
+    if (Number.isInteger(pid) && pid > 0) {
       try {
         process.kill(pid, 0);
       } catch (error) {
         return /** @type {NodeJS.ErrnoException} */ (error).code === 'ESRCH';
       }
+      return false;
     }
   } catch {
     // unreadable or half-written lock: fall back to the age rule
   }
-  return false;
+  return old;
 }
 
 /**

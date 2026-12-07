@@ -70,6 +70,8 @@ export function runCommand(command, args = [], options = {}) {
       shell: false,
       windowsHide: true,
       windowsVerbatimArguments,
+      // Its own process group, so that on a timeout everything it started stops with it.
+      detached: process.platform !== 'win32',
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
@@ -112,7 +114,11 @@ export function runCommand(command, args = [], options = {}) {
         // Killing cmd.exe alone would leave the build tool it started running.
         spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill('SIGKILL'));
       } else {
-        child.kill('SIGKILL');
+        try {
+          process.kill(-/** @type {number} */ (child.pid), 'SIGKILL');
+        } catch {
+          child.kill('SIGKILL');
+        }
       }
       // A grandchild can keep the output pipes open; do not wait for it forever.
       grace = setTimeout(() => {

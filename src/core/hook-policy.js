@@ -13,6 +13,8 @@
  * credentials. See docs/security.md for the threat model.
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const WRITE_TOOLS = new Set(['edit', 'create', 'write', 'multiedit', 'str_replace_editor', 'apply_patch', 'notebookedit', 'str_replace', 'insert']);
@@ -21,11 +23,12 @@ const SHELL_TOOLS = new Set(['bash', 'shell', 'powershell', 'pwsh', 'execute', '
 /** @type {Array<{ pattern: RegExp, reason: string }>} */
 const SHELL_RULES = [
   {
-    pattern: /\bapprovals\s+(review|approve|deny|decide)\b|\b(decideApproval|consumeApproval)\b/i,
+    // The words need not be adjacent: "approvals --project p review" is the same command.
+    pattern: /\bapprovals\b[^\n;&|]*\b(review|approve|deny|decide)\b|\b(decideApproval|consumeApproval)\b/i,
     reason: 'Approvals are decided by a person in their own terminal, never by an agent.',
   },
   {
-    pattern: /\blearn\s+remove\b(?![^\n;&|]*--dry-run)/i,
+    pattern: /\blearn\b(?![^\n;&|]*--dry-run)[^\n;&|]*\sremove\b/i,
     reason: 'Learnings are removed by a person. If a saved rule looks wrong, tell the user which one and why.',
   },
   {
@@ -38,7 +41,7 @@ const SHELL_RULES = [
     reason: 'The session\'s project binding, workspace and dry-run mode cannot be changed from inside the session.',
   },
   {
-    pattern: /\bgit\b[^\n|;&]*\s(push|send-pack)(\s|$)/i,
+    pattern: /\bgit\b[^\n|;&]*\s(push|send-pack)(\s|$|[)"'`])/i,
     reason: 'Branches are pushed only by "autodev pr create", after tests, review and approval.',
   },
   {
@@ -61,6 +64,11 @@ const SHELL_RULES = [
   {
     pattern: /\benv\s+(-u|--unset)\s*=?\s*AUTODEV_|\b(del|rm|Remove-Item|ri|Clear-Item|cli)\s+(-Path\s+)?Env:\\?AUTODEV_|\$env:AUTODEV_\w+\s*=|\bAUTODEV_\w+=\S*\s|--workspace\b/i,
     reason: 'The session\'s workspace, project binding and dry-run mode cannot be changed or bypassed from inside the session.',
+  },
+  {
+    // Ways of dropping the session's variables for one command without naming them.
+    pattern: /\bexport\s+-n\b|\b(declare|typeset)\s+\+x\b|\benv\s+(-i|--ignore-environment|-)\s|\b(Remove-Item|ri|del|rm)\s+(-Path\s+)?Env:\\?\*|\bpty\.spawn\b|\bscript\s+-q/i,
+    reason: 'The session\'s environment cannot be dropped or replaced for a command, and a command is not given a terminal of its own.',
   },
   {
     pattern: /Get-AutoDevCredential|Set-AutoDevCredential|\bcmdkey\b|\bsecurity\s+find-(generic|internet)-password|\bsecret-tool\b|CredRead|Get-StoredCredential|\bvaultcmd\b/i,
@@ -99,13 +107,44 @@ function isInside(target, root) {
 }
 
 /**
+ * The path a file tool would really write to: links and junctions followed for the part
+ * that exists, and the spellings Windows treats as the same folder made the same.
+ * @param {string} target absolute path
+ */
+export function canonicalPath(target) {
+  let existing = path.resolve(target);
+  /** @type {string[]} */
+  const rest = [];
+  for (;;) {
+    try {
+      existing = fs.realpathSync.native(existing);
+      break;
+    } catch {
+      const parent = path.dirname(existing);
+      if (parent === existing) break;
+      rest.unshift(path.basename(existing));
+      existing = parent;
+    }
+  }
+  // Windows opens "state." and "state " as "state".
+  const cleaned = rest.map((segment) => (/^\.+$/.test(segment) ? segment : segment.replace(/[. ]+$/, '')));
+  return path.join(existing, ...cleaned);
+}
+
+/** Folder names compare without case: NTFS and the default macOS volume both ignore it. */
+const fold = (/** @type {string} */ value) => value.toLowerCase();
+
+/**
  * Why a file may not be written by the agent, or null when it may.
  * @param {string} target absolute path
- * @param {{ automationRoot: string, workspaceRoot: string }} roots
+ * @param {{ automationRoot: string, workspaceRoot: string, tempRoots?: string[], projectId?: string | null }} given
  * @returns {string | null}
  */
-export function protectedPathReason(target, roots) {
-  if (target.split(path.sep).includes('.git')) {
+export function protectedPathReason(target, given) {
+  const original = path.resolve(target);
+  target = fold(canonicalPath(original));
+  const roots = { automationRoot: fold(canonicalPath(given.automationRoot)), workspaceRoot: fold(canonicalPath(given.workspaceRoot)) };
+  if (target.split(path.sep).includes('.git') || fold(original).split(path.sep).includes('.git')) {
     return 'Git metadata (.git) is not edited directly; remotes, hooks and configuration stay as the user set them.';
   }
   const stateDir = path.join(roots.workspaceRoot, 'state');
@@ -119,6 +158,7 @@ export function protectedPathReason(target, roots) {
   if (isInside(target, projectsDir)) {
     const [projectId, area, ...rest] = path.relative(projectsDir, target).split(path.sep);
     if (!projectId || !area) return 'Project folders are created by onboarding, not by agents.';
+    if (given.projectId && projectId !== fold(given.projectId)) return `This session works on project "${given.projectId}". Nothing in another project's folder is written.`;
     if (area === 'repos' && rest.length > 0) return null; // the code the agent is here to change
     if (area === 'legacy') {
       // The inbox is where a downloaded member is put; the store and its index are written by the CLI.
@@ -135,7 +175,7 @@ export function protectedPathReason(target, roots) {
       return rest[0] === 'drafts' && rest.length > 1 ? null : 'Write a document in docs/drafts/ and run "autodev docs prepare"; the checked copy and the record of what was published are written by the CLI.';
     }
     if (area === 'knowledge') {
-      return 'Learnings are saved only through "autodev learn propose" and a person\'s approval of the exact text.';
+      return 'Learnings are saved only through "autodev learn propose", which checks the text and records it. The knowledge files are never edited directly.';
     }
     if (/^project\.ya?ml$/i.test(area)) {
       return 'project.yaml (mappings and policies) is maintained by people. Report what is missing instead of editing it.';
@@ -148,7 +188,48 @@ export function protectedPathReason(target, roots) {
     }
     return 'Only the repositories under projects/<id>/repos are edited by agents.';
   }
-  return null;
+  if (isInside(target, roots.workspaceRoot)) return 'Inside the workspace, agents write only under projects/<id>/repos and the drafts folders.';
+  // Elsewhere on the machine only the temporary folder is written: a plan, a findings file, a request to sort.
+  const temp = (given.tempRoots ?? [os.tmpdir()]).map((dir) => fold(canonicalPath(dir)));
+  if (temp.some((dir) => isInside(target, dir))) return null;
+  return 'Agents write only in the project\'s repositories, its drafts folders and the temporary folder. Nothing else on this machine is created or edited by an agent.';
+}
+
+const AUTODEV_CALL = /^(&\s*)?(node(\.exe)?\s+\S*autodev\.mjs|(\S*[\\/])?autodev(\.ps1|\.cmd|\.mjs)?)(\s|$)/i;
+const ENTRY_POINT = /autodev\.(mjs|ps1|cmd)$/i;
+
+/**
+ * When a command does nothing but call the autodev CLI, the text it passes as
+ * values (a rule to save, a commit message, review findings on stdin) is data
+ * for the CLI and not something the shell runs. This returns the command with
+ * those values blanked, so that a finding which mentions "the DB2 query" or
+ * "over http" is not mistaken for a DB2 client or a download. Anything this
+ * cannot read with certainty returns null and is matched in full.
+ * @param {string} raw
+ * @returns {string | null}
+ */
+export function autodevOnlyView(raw) {
+  let text = String(raw).replace(/\r\n/g, '\n');
+  if (text.length > 200_000) return null;
+  // Literal here-strings (PowerShell @'...'@) and quoted heredocs (<<'EOF'): nothing in them is expanded.
+  text = text.replace(/@'\n[\s\S]*?\n'@/g, ' HERE ');
+  text = text.replace(/<<-?\s*'(\w+)'\n[\s\S]*?\n\1(?=\n|$)/g, ' HERE ');
+  let unsafe = false;
+  text = text.replace(/'([^']*)'|"((?:[^"\\`]|\\.)*)"/g, (whole, single, double) => {
+    const inner = single ?? double;
+    // Inside double quotes a shell still runs $( ... ) and, in bash, backticks.
+    if (double !== undefined && /\$\(|`/.test(whole)) unsafe = true;
+    if (ENTRY_POINT.test(inner) && !/\s/.test(inner.replace(/\$env:\w+|\$\{?\w+\}?/g, ''))) return inner;
+    return ' Q ';
+  });
+  if (unsafe || /['"`]|\$\(|[<>]|\^/.test(text)) return null;
+  const segments = text.split(/[;\n|&]+/).map((segment) => segment.trim()).filter(Boolean);
+  if (segments.length === 0 || !segments.some((segment) => AUTODEV_CALL.test(segment))) return null;
+  for (const segment of segments) {
+    if (/^(HERE|Q)$/.test(segment)) continue; // a literal piped to the next call's stdin
+    if (!AUTODEV_CALL.test(segment)) return null;
+  }
+  return text;
 }
 
 /**
@@ -157,9 +238,13 @@ export function protectedPathReason(target, roots) {
  * @returns {string | null}
  */
 export function shellDenyReason(rawCommand) {
+  const view = autodevOnlyView(rawCommand);
   // Quotes, carets and backticks can split a word without changing what the
   // shell runs (approvals "review", g^it push). Match on the text without them.
-  const command = `${rawCommand}\n${String(rawCommand).replace(/["'`^]/g, '')}`;
+  const command = view ?? `${rawCommand}\n${String(rawCommand).replace(/["'`^]/g, '')}`;
+  if (!view && /autodev(\.mjs|\.ps1|\.cmd)?\b/i.test(rawCommand) && /\$\(/.test(rawCommand)) {
+    return 'A value for the autodev CLI is never built by running another command inside it. Pass text you were given through a file: --from-file <option>=<path>.';
+  }
   for (const rule of SHELL_RULES) {
     if (rule.pattern.test(command)) return rule.reason;
   }
@@ -183,7 +268,7 @@ export function shellDenyReason(rawCommand) {
 /**
  * Decide on one tool call.
  * @param {unknown} input the hook payload from Copilot CLI
- * @param {{ automationRoot: string, workspaceRoot: string }} roots
+ * @param {{ automationRoot: string, workspaceRoot: string, projectId?: string | null }} roots
  * @returns {HookDecision}
  */
 export function evaluateToolCall(input, roots) {
@@ -222,6 +307,16 @@ export function evaluateToolCall(input, roots) {
     }
     for (const candidate of candidates) {
       const reason = protectedPathReason(path.resolve(cwd, candidate), roots);
+      if (reason) return { decision: 'deny', reason };
+    }
+    return { decision: 'allow', reason: null };
+  }
+  // A tool this hook does not know by name, which is not plainly a reader, and names a file: treat it as a write.
+  if (!/read|view|search|grep|glob|list|^ls$|fetch|get|find|open|cat|agent|task|todo|think/.test(toolName)) {
+    for (const key of ['path', 'file_path', 'filePath', 'target_file', 'notebook_path', 'destination']) {
+      const value = args?.[key];
+      if (typeof value !== 'string' || !value) continue;
+      const reason = protectedPathReason(path.resolve(cwd, value), roots);
       if (reason) return { decision: 'deny', reason };
     }
   }

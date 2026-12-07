@@ -356,7 +356,12 @@ try {
         # Normal permission prompts stay on: no --allow-all-tools, no --yolo.
         # --add-dir lets the session read and edit the project clones, which live
         # outside the repository folder (confirmed present in Copilot CLI 1.0.114).
+        # A session bound to one project is given that project's folder only, so that
+        # another project's code, knowledge and evidence are not within its reach.
         $projectsDir = Join-Path -Path $Workspace -ChildPath 'projects'
+        if (-not [string]::IsNullOrEmpty($Project)) {
+            $projectsDir = Join-Path -Path $projectsDir -ChildPath $Project
+        }
         $copilotArguments = @('--agent', $Agent)
         if (Test-Path -LiteralPath $projectsDir) {
             $copilotArguments += @('--add-dir', $projectsDir)

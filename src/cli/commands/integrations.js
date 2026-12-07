@@ -21,9 +21,10 @@ import { hostOf } from '../../core/http.js';
 import { envValue, isMissing } from '../../core/manifest.js';
 import { redactString } from '../../core/redact.js';
 import { getSecret } from '../../core/secrets.js';
+import { sha256 } from '../../core/hash.js';
 import { atomicWriteJson, resolveInside, safeId } from '../../core/state-store.js';
 import { stateDirFor } from '../../core/workspace.js';
-import { checkPlan, planReviewRequired, planSettings, reviewPlan, showPlan, submitPlan } from '../../workflow/plan.js';
+import { checkPlan, confirmPlan, extendPlan, planReviewRequired, planSettings, reviewPlan, showPlan, submitPlan } from '../../workflow/plan.js';
 import { CODE_AREAS, normalizeChecklist } from '../../workflow/checklist.js';
 import { createPullRequest } from '../../workflow/pull-request.js';
 import { addHistory, checkGates, loadRun, recordGate, repoState, updateRun } from '../../workflow/run-store.js';
@@ -298,6 +299,22 @@ export const integrationCommands = {
           note: behind ? `Already on the story branch. The release branch has ${behind} commit(s) this branch does not have: tell the user, and check that the plan still holds against them before going on.` : 'Already on the story branch, which has everything on the release branch.',
         };
       }
+      // One clone serves every story of the project. Another story's unfinished work in it is not switched away from.
+      const holder = otherStoryOn(ctx.workspace, projectId, storyId, repo.name, state.currentBranch);
+      if (holder && !ctx.flags.force) {
+        throw new AutoDevError(ErrorCodes.CONFLICT, `"${repo.name}" is on the branch of ${holder}, which has no pull request yet. Finish or hand off that story first, so that two stories' changes are not mixed. A person who knows it is safe can repeat the command with --force.`, { details: { repository: repo.name, heldBy: holder, branch: state.currentBranch } });
+      }
+      if (existing?.featureBranch && existing.baseBranch === base.branch && !ctx.flags['new-branch'] && !ctx.dryRun) {
+        // The story was worked on before and the clone has since moved elsewhere: go back, and keep what is recorded.
+        if (await git.switchToExistingBranch({ repoPath, name: repo.name, branch: existing.featureBranch })) {
+          const behind = await git.behindBase(repoPath, base.branch);
+          await updateRun(ctx.workspace, projectId, storyId, (current) => addHistory(current, 'branch-resumed', { repo: repo.name, branch: existing.featureBranch }));
+          return {
+            repository: repo.name, clone, baseBranch: base, baseSha, featureBranch: existing.featureBranch, created: false, resumed: true, releaseBranchMovedBy: behind,
+            note: `Back on the story branch, with its commits and recorded checks.${behind ? ` The release branch has ${behind} commit(s) this branch does not have: tell the user, and check that the plan still holds.` : ''}`,
+          };
+        }
+      }
       const branch = await git.createFeatureBranch({
         repoPath, name: repo.name, baseBranch: base.branch, storyId, title: run.story.title ?? '',
         pattern: manifest.branching.featurePattern, protectedBranches: manifest.branching.protected, dryRun: ctx.dryRun,
@@ -309,11 +326,39 @@ export const integrationCommands = {
           repoRun.baseBranchSource = base.source;
           repoRun.featureBranch = branch.branch;
           repoRun.gates = {};
+          repoRun.released = false;
           addHistory(current, 'branch-created', { repo: repo.name, branch: branch.branch, base: base.branch });
         });
         await appendAudit(ctx.workspace, projectId, { action: 'repo.branch.created', outcome: 'success', details: { storyId, repository: repo.name, branch: branch.branch, base: base.branch } });
       }
       return { repository: repo.name, clone, baseBranch: base, baseSha, featureBranch: branch.branch, created: branch.created, dryRun: ctx.dryRun };
+    },
+  },
+  'repo release': {
+    summary: 'Record that a prepared repository needs no change for this story after all, so the story can finish without it.',
+    usage: 'repo release --story <S-01234> --repo <name> --reason "..."',
+    run: async (ctx) => {
+      const { projectId, repo, repoPath } = repoOf(ctx);
+      const storyId = storyOf(ctx);
+      const reason = redactString(String(ctx.need('reason')), { pii: true }).slice(0, 500);
+      const run = loadRun(ctx.workspace, projectId, storyId);
+      const state = run.repos[repo.name];
+      if (!state?.featureBranch) throw new AutoDevError(ErrorCodes.NOT_FOUND, `"${repo.name}" was not prepared for ${storyId}.`);
+      if (state.pr) throw new AutoDevError(ErrorCodes.CONFLICT, `"${repo.name}" already has a pull request for ${storyId}.`);
+      const live = await git.inspectRepo(repoPath);
+      if (live.isRepo && live.currentBranch === state.featureBranch) {
+        const diff = live.dirty ? null : await git.diffAgainstBase(repoPath, state.baseBranch).catch(() => null);
+        if (live.dirty || (diff && diff.totals.files > 0)) {
+          throw new AutoDevError(ErrorCodes.CONFLICT, `"${repo.name}" has changes for ${storyId}. A repository is released only when nothing was changed in it; undo the change yourself first if it is not wanted.`);
+        }
+      }
+      if (ctx.dryRun) return { dryRun: true, repository: repo.name };
+      await updateRun(ctx.workspace, projectId, storyId, (current) => {
+        repoState(current, repo.name).released = true;
+        addHistory(current, 'repo-released', { repo: repo.name, reason });
+      });
+      await appendAudit(ctx.workspace, projectId, { action: 'repo.released', outcome: 'info', details: { storyId, repository: repo.name, reason } });
+      return { repository: repo.name, released: true, reason };
     },
   },
   'repo diff': {
@@ -441,6 +486,22 @@ export const integrationCommands = {
       return showPlan(ctx.workspace, projectId, storyOf(ctx), planSettings(manifest));
     },
   },
+  'plan confirm': {
+    summary: 'Ask the user to confirm the evaluated plan, with the P2 findings they would be accepting. Needed before any commit unless the project sets confirmPlan to allowed.',
+    usage: 'plan confirm --story <S-01234> [--approval <id>]',
+    run: (ctx) => {
+      const { projectId, manifest } = ctx.project();
+      return confirmPlan(ctx.workspace, { projectId, storyId: storyOf(ctx), manifest, approvalId: ctx.flags.approval, dryRun: ctx.dryRun });
+    },
+  },
+  'plan extend': {
+    summary: 'Ask the user for more evaluation rounds for a plan that reached the project\'s limit.',
+    usage: 'plan extend --story <S-01234> [--approval <id>]',
+    run: (ctx) => {
+      const { projectId, manifest } = ctx.project();
+      return extendPlan(ctx.workspace, { projectId, storyId: storyOf(ctx), manifest, approvalId: ctx.flags.approval, dryRun: ctx.dryRun });
+    },
+  },
   'plan review': {
     summary: 'Record one independent evaluation of the current plan: a verdict and findings prioritised P0 to P4. A plan is ready after planning.readyPasses sign-offs in a row.',
     usage: 'plan review --story <S-01234> --plan-hash <hash from plan show> --verdict ready|not-ready --reviewer <who> --findings <review.json: { areas, findings }> [--not-verified "..."]',
@@ -480,7 +541,9 @@ export const integrationCommands = {
         const gate = await enforcePolicy(ctx.workspace, {
           projectId, action: Actions.SCHEMA_CHANGE, policy: manifest.policies.schemaChanges,
           summary: `Allow schema or migration changes in ${repo.name} for ${storyId}`,
-          payload: { storyId, repository: repo.name, files: schemaFiles }, approvalId: ctx.flags.approval, dryRun: ctx.dryRun,
+          // Bound to what the files say, not to their names: an edit after the approval needs a new one.
+          payload: { storyId, repository: repo.name, files: schemaFiles, changes: files.filter((file) => schemaFiles.includes(file.path)).map((file) => ({ file: file.path, sha256: sha256(file.added.map((line) => line.text).join('\n')), addedLines: file.added.slice(0, 200).map((line) => line.text.slice(0, 300)) })) },
+          approvalId: ctx.flags.approval, dryRun: ctx.dryRun,
         });
         schemaChangeAuthorized = gate.proceed;
       }
@@ -633,3 +696,29 @@ export const integrationCommands = {
     },
   },
 };
+
+/**
+ * The story, other than this one, whose unfinished work the clone currently holds.
+ * @param {import('../../core/workspace.js').Workspace} workspace
+ * @param {string} projectId
+ * @param {string} storyId
+ * @param {string} repoName
+ * @param {string | null | undefined} currentBranch
+ * @returns {string | null}
+ */
+function otherStoryOn(workspace, projectId, storyId, repoName, currentBranch) {
+  if (!currentBranch) return null;
+  const dir = stateDirFor(workspace, 'runs', projectId);
+  if (!fs.existsSync(dir)) return null;
+  for (const file of fs.readdirSync(dir)) {
+    if (!file.endsWith('.json')) continue;
+    try {
+      const other = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+      const state = other?.repos?.[repoName];
+      if (other?.storyId && other.storyId !== storyId && state?.featureBranch === currentBranch && !state.pr && !state.released) return String(other.storyId);
+    } catch {
+      // An unreadable run file holds nothing.
+    }
+  }
+  return null;
+}

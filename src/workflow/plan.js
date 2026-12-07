@@ -26,6 +26,7 @@
  * plan, starts that count again.
  */
 
+import { Actions, enforcePolicy, Policy } from '../core/approvals.js';
 import { appendAudit } from '../core/audit.js';
 import { AutoDevError, ErrorCodes } from '../core/errors.js';
 import { sha256 } from '../core/hash.js';
@@ -55,13 +56,15 @@ const MAX_FINDINGS = 60;
 /**
  * How many sign-offs in a row a plan needs, and after how many evaluations a person is asked.
  * @param {Record<string, any> | null | undefined} manifest
- * @returns {{ passes: number, maxRounds: number }}
+ * @returns {{ passes: number, maxRounds: number, confirm: boolean }}
  */
 export function planSettings(manifest) {
   const whole = (/** @type {unknown} */ value, /** @type {number} */ fallback, /** @type {number} */ min, /** @type {number} */ max) =>
     Number.isInteger(value) && /** @type {number} */ (value) >= min && /** @type {number} */ (value) <= max ? /** @type {number} */ (value) : fallback;
   const passes = whole(manifest?.planning?.readyPasses, 1, 1, 3);
-  return { passes, maxRounds: Math.max(whole(manifest?.planning?.maxRounds, 6, 3, 12), passes + 1) };
+  // A person confirms the evaluated plan unless the project says the evaluations alone decide.
+  const confirm = manifest?.policies?.confirmPlan === Policy.APPROVAL_REQUIRED;
+  return { passes, maxRounds: Math.max(whole(manifest?.planning?.maxRounds, 6, 3, 12), passes + 1), confirm };
 }
 
 /**
@@ -76,7 +79,7 @@ export function missingSections(text) {
 /**
  * Record the plan for a story. Replaces any earlier plan and its evaluation.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {{ projectId: string, storyId: string, text: string, dryRun?: boolean, settings?: { passes?: number, maxRounds?: number } }} input
+ * @param {{ projectId: string, storyId: string, text: string, dryRun?: boolean, settings?: { passes?: number, maxRounds?: number, confirm?: boolean } }} input
  */
 export async function submitPlan(workspace, input) {
   const text = String(input.text ?? '').replace(/\r\n/g, '\n').trim();
@@ -152,7 +155,7 @@ export function normalizeFindings(input) {
 /**
  * Record the evaluation of the current plan.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {{ projectId: string, storyId: string, planHash: string, verdict: string, reviewer: string, findings: unknown, areas?: unknown, checked?: string | null, notVerified?: string | null, settings?: { passes?: number, maxRounds?: number } }} input
+ * @param {{ projectId: string, storyId: string, planHash: string, verdict: string, reviewer: string, findings: unknown, areas?: unknown, checked?: string | null, notVerified?: string | null, settings?: { passes?: number, maxRounds?: number, confirm?: boolean } }} input
  *   `areas`: the checklist, one entry per area in PLAN_AREAS. Required for a ready verdict.
  */
 export async function reviewPlan(workspace, input) {
@@ -184,6 +187,10 @@ export async function reviewPlan(workspace, input) {
       throw new AutoDevError(ErrorCodes.CONFLICT, 'The plan changed since you read it (or --plan-hash is missing). Read the current plan with "autodev plan show" and evaluate that one.', {
         details: { currentPlanHash: run.plan.hash, version: run.plan.version },
       });
+    }
+    if (input.settings?.maxRounds && (run.plan.rounds ?? 0) >= input.settings.maxRounds) {
+      // Every evaluation counts, whatever its verdict: a plan that keeps coming back with new findings also has to stop somewhere.
+      throw new AutoDevError(ErrorCodes.GATE_FAILED, `This plan has been evaluated ${run.plan.rounds} times, the limit for this project. A person decides how to go on: "autodev plan extend" asks them for more rounds.`, { details: { rounds: run.plan.rounds, maxRounds: input.settings.maxRounds } });
     }
     const previous = run.plan.review && run.plan.review.planHash === run.plan.hash ? run.plan.review : null;
     if (input.verdict === 'ready' && previous?.verdict === 'ready' && JSON.stringify(previous.checklist) === JSON.stringify(checklist)) {
@@ -220,7 +227,7 @@ export async function reviewPlan(workspace, input) {
 /**
  * Is the story's current plan evaluated and ready?
  * @param {Record<string, any>} run
- * @param {{ passes?: number }} [settings] from planSettings(manifest); one sign-off when left out
+ * @param {{ passes?: number, confirm?: boolean }} [settings] from planSettings(manifest); one sign-off and no confirmation when left out
  * @returns {{ ok: boolean, blockers: Array<{ gate: string, reason: string }> }}
  */
 export function checkPlan(run, settings = {}) {
@@ -231,6 +238,7 @@ export function checkPlan(run, settings = {}) {
   else if (plan.review.planHash !== plan.hash) blockers.push({ gate: 'plan-review', reason: 'The plan was changed after it was evaluated. The current plan needs an evaluation.' });
   else if (plan.review.verdict !== 'ready') blockers.push({ gate: 'plan-review', reason: `The plan was evaluated as not ready (${plan.review.counts.P0} P0, ${plan.review.counts.P1} P1). Revise it and have it evaluated again.` });
   else if (readyPassesOf(plan) < (settings.passes ?? 1)) blockers.push({ gate: 'plan-review', reason: `The plan has passed ${readyPassesOf(plan)} of ${settings.passes} evaluations. It needs another independent evaluation of the same plan: a second reading regularly finds what the first missed.` });
+  else if (settings.confirm && plan.confirmed?.hash !== plan.hash) blockers.push({ gate: 'plan-review', reason: 'The plan is evaluated as ready, and a person has not confirmed it yet. Run "autodev plan confirm"; it asks them, showing the plan and the findings they would be accepting.' });
   return { ok: blockers.length === 0, blockers };
 }
 
@@ -253,7 +261,7 @@ export function planReviewRequired(manifest) {
 
 /**
  * @param {Record<string, any>} run
- * @param {{ passes?: number, maxRounds?: number }} [settings]
+ * @param {{ passes?: number, maxRounds?: number, confirm?: boolean }} [settings]
  */
 function planView(run, settings = {}) {
   const plan = run.plan;
@@ -267,6 +275,9 @@ function planView(run, settings = {}) {
     rounds: plan.rounds ?? 0,
     readyPasses: readyPassesOf(plan),
     passesRequired: settings.passes ?? 1,
+    maxRounds: settings.maxRounds ?? null,
+    confirmed: plan.confirmed?.hash === plan.hash,
+    confirmationRequired: Boolean(settings.confirm),
     readiness: checkPlan(run, settings),
   };
 }
@@ -276,10 +287,66 @@ function planView(run, settings = {}) {
  * @param {import('../core/workspace.js').Workspace} workspace
  * @param {string} projectId
  * @param {string} storyId
- * @param {{ passes?: number, maxRounds?: number }} [settings]
+ * @param {{ passes?: number, maxRounds?: number, confirm?: boolean }} [settings]
  */
 export function showPlan(workspace, projectId, storyId, settings) {
   const run = loadRun(workspace, projectId, storyId);
   if (!run.plan) throw new AutoDevError(ErrorCodes.NOT_FOUND, `No plan has been submitted for ${storyId}.`);
   return { ...planView(run, settings), text: run.plan.text };
+}
+
+/**
+ * A person's confirmation of the evaluated plan, bound to its exact text.
+ * The request they see lists the P2 findings they would be accepting and what the reviewer could not verify.
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {{ projectId: string, storyId: string, manifest: Record<string, any>, approvalId?: string | null, dryRun?: boolean }} input
+ */
+export async function confirmPlan(workspace, input) {
+  const settings = planSettings(input.manifest);
+  const run = loadRun(workspace, input.projectId, input.storyId);
+  const evaluated = checkPlan(run, { passes: settings.passes });
+  if (!evaluated.ok) throw new AutoDevError(ErrorCodes.GATE_FAILED, 'A plan is confirmed after it has been evaluated as ready, not before.', { details: { blockers: evaluated.blockers } });
+  const plan = run.plan;
+  if (plan.confirmed?.hash === plan.hash) return { ...planView(run, settings), alreadyConfirmed: true };
+  const accepted = plan.review.findings.filter((/** @type {any} */ finding) => finding.priority === 'P2').map((/** @type {any} */ finding) => `${finding.title}: ${finding.detail}`);
+  const gate = await enforcePolicy(workspace, {
+    projectId: input.projectId, action: Actions.CONFIRM_PLAN, policy: input.manifest.policies?.confirmPlan,
+    summary: `Start implementing ${input.storyId} from plan version ${plan.version}${accepted.length > 0 ? `, accepting ${accepted.length} P2 finding(s)` : ''}`,
+    payload: { storyId: input.storyId, planHash: plan.hash, planVersion: plan.version, plan: plan.text, findingsYouAccept: accepted, reviewerCouldNotVerify: plan.review.notVerified ?? 'nothing stated' },
+    approvalId: input.approvalId ?? null, dryRun: input.dryRun,
+  });
+  if (!gate.proceed) return { dryRun: true, storyId: input.storyId, planHash: plan.hash };
+  const result = await updateRun(workspace, input.projectId, input.storyId, (current) => {
+    if (current.plan?.hash !== plan.hash) throw new AutoDevError(ErrorCodes.CONFLICT, 'The plan changed while it was being confirmed. Have the current plan evaluated and confirmed.');
+    current.plan.confirmed = { hash: plan.hash, at: new Date().toISOString(), approvalId: gate.approvalId, acceptedFindings: accepted.length };
+    addHistory(current, 'plan-confirmed', { version: plan.version, planHash: plan.hash, approvalId: gate.approvalId });
+    return planView(current, settings);
+  });
+  await appendAudit(workspace, input.projectId, { action: 'plan.confirmed', outcome: 'success', details: { storyId: input.storyId, planHash: plan.hash, approvalId: gate.approvalId } });
+  return result;
+}
+
+/**
+ * More evaluation rounds for a plan that reached the limit. Always a person's decision.
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {{ projectId: string, storyId: string, manifest: Record<string, any>, approvalId?: string | null, dryRun?: boolean }} input
+ */
+export async function extendPlan(workspace, input) {
+  const settings = planSettings(input.manifest);
+  const run = loadRun(workspace, input.projectId, input.storyId);
+  if (!run.plan) throw new AutoDevError(ErrorCodes.NOT_FOUND, `No plan has been submitted for ${input.storyId}.`);
+  const open = (run.plan.review?.findings ?? []).filter((/** @type {any} */ finding) => ['P0', 'P1', 'P2'].includes(finding.priority)).map((/** @type {any} */ finding) => `${finding.priority}: ${finding.title}`);
+  const gate = await enforcePolicy(workspace, {
+    projectId: input.projectId, action: Actions.EXTEND_PLAN, policy: Policy.APPROVAL_REQUIRED,
+    summary: `Allow ${settings.maxRounds} more plan evaluations for ${input.storyId} (it has had ${run.plan.rounds ?? 0})`,
+    payload: { storyId: input.storyId, evaluationsSoFar: run.plan.rounds ?? 0, lastVerdict: run.plan.review?.verdict ?? 'none', findingsStillOpen: open },
+    approvalId: input.approvalId ?? null, dryRun: input.dryRun,
+  });
+  if (!gate.proceed) return { dryRun: true, storyId: input.storyId };
+  return updateRun(workspace, input.projectId, input.storyId, (current) => {
+    current.plan.roundsBeforeExtension = (current.plan.roundsBeforeExtension ?? 0) + (current.plan.rounds ?? 0);
+    current.plan.rounds = 0;
+    addHistory(current, 'plan-rounds-extended', { approvalId: gate.approvalId });
+    return planView(current, settings);
+  });
 }

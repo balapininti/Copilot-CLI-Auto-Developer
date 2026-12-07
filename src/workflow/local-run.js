@@ -13,7 +13,8 @@
  * secret once in the operating system's credential store
  * (scripts\Set-AutoDevCredential.ps1); it is read when the server starts, put
  * in that process's environment only, and masked in every log line shown.
- * No agent sees or handles a secret value.
+ * An agent is never given a secret value by this module and never needs one: it works with names.
+ * (The values are still within reach of anything running under the same account; see docs/security.md.)
  *
  *   state/launch/<project>/running.json   what is running: pid, port, code tree
  *   state/launch/<project>/<repo>.log     the server's output
@@ -22,6 +23,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 
 import { Actions, enforcePolicy } from '../core/approvals.js';
@@ -186,7 +188,10 @@ export async function proposeLaunch(workspace, input) {
     throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `Could not read "${input.file}" in ${paths.drafts} as JSON. Write the draft there first.`);
   }
   const config = checkLaunch(raw, { proposed: true, repoNames: input.manifest.repositories.map((/** @type {any} */ candidate) => candidate.name) });
-  const payload = { repository: repo.name, ...config };
+  // The person approving must see which stored values the server will be given, so they are listed under a
+  // name that the output masking does not blank.
+  const { secrets: storedNames, ...shown } = config;
+  const payload = { repository: repo.name, ...shown, receivesStoredValues: Object.entries(storedNames).map(([variable, name]) => `${variable} <- ${name}`) };
   const gate = await enforcePolicy(workspace, {
     projectId: input.projectId, action: Actions.LAUNCH_CONFIG, policy: input.manifest.policies.launchConfig,
     summary: `Start ${repo.name} locally with: ${config.command.join(' ')}`, payload, approvalId: input.approvalId ?? undefined, dryRun: input.dryRun,
@@ -194,7 +199,7 @@ export async function proposeLaunch(workspace, input) {
   if (!gate.proceed) return { dryRun: true, wouldStore: payload };
   ensureDir(paths.root);
   atomicWriteJson(path.join(paths.root, `${repo.name}.json`), { repository: repo.name, config, sha256: hashOf(config), acceptedAt: new Date().toISOString(), approvalId: gate.approvalId });
-  await appendAudit(workspace, input.projectId, { action: 'launch.config.accepted', outcome: 'success', details: { repository: repo.name, command: config.command, secrets: Object.values(config.secrets), approvalId: gate.approvalId } });
+  await appendAudit(workspace, input.projectId, { action: 'launch.config.accepted', outcome: 'success', details: { repository: repo.name, command: config.command, receivesStoredValues: Object.values(config.secrets), approvalId: gate.approvalId } });
   return { repository: repo.name, stored: true, command: config.command, ready: config.ready, dependsOn: config.dependsOn, needsStored: Object.values(config.secrets), next: `autodev launch secrets, then autodev launch start --repo ${repo.name}` };
 }
 
@@ -309,7 +314,7 @@ export async function runningServers(workspace, projectId) {
   const recorded = readJson(paths.running, /** @type {Record<string, any>} */ ({}));
   const out = [];
   for (const [repository, entry] of Object.entries(recorded)) {
-    const processAlive = alive(entry.pid);
+    const processAlive = ours(entry);
     out.push({ repository, pid: entry.pid, startedAt: entry.startedAt, ready: entry.ready, treeId: entry.treeId ?? null, running: processAlive, up: processAlive ? await isUp(entry.ready) : false, log: entry.log });
   }
   return out;
@@ -359,7 +364,13 @@ export async function startServers(workspace, input) {
     for (const name of order) {
       const { config, source } = configs[name];
       const existing = recorded[name];
-      if (existing && alive(existing.pid) && (await isUp(config.ready))) {
+      const treeNow = input.treeIdOf ? await input.treeIdOf(repoPath(name)).catch(() => null) : null;
+      if (existing && ours(existing) && existing.treeId && treeNow && existing.treeId !== treeNow) {
+        // The code changed since this server was started. A test against it would test the old code.
+        await stopOne(existing);
+        delete recorded[name];
+        atomicWriteJson(paths.running, recorded);
+      } else if (existing && ours(existing) && (await isUp(config.ready))) {
         started.push({ repository: name, alreadyRunning: true, pid: existing.pid, ready: config.ready, startedAt: existing.startedAt });
         continue;
       }
@@ -398,11 +409,11 @@ export async function startServers(workspace, input) {
           up = true;
           break;
         }
-        if (!alive(child.pid)) break;
+        if (!alive(Number(child.pid))) break;
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
       if (!up) {
-        const exited = !alive(child.pid);
+        const exited = !child.pid || !alive(child.pid);
         if (!exited) await stopOne(recorded[name]);
         delete recorded[name];
         atomicWriteJson(paths.running, recorded);
@@ -419,10 +430,22 @@ export async function startServers(workspace, input) {
 }
 
 /**
- * @param {{ pid: number, stopTimeoutSeconds?: number }} entry
+ * Is the recorded process still the server that was started? After a restart of the machine the same
+ * number can belong to any other program, which must never be stopped.
+ * @param {{ pid: number, startedAt?: string }} entry
+ */
+function ours(entry) {
+  if (!alive(entry.pid)) return false;
+  const started = entry.startedAt ? Date.parse(entry.startedAt) : NaN;
+  const bootedAt = Date.now() - os.uptime() * 1000;
+  return !(Number.isFinite(started) && bootedAt > started + 5_000);
+}
+
+/**
+ * @param {{ pid: number, stopTimeoutSeconds?: number, startedAt?: string }} entry
  */
 async function stopOne(entry) {
-  if (!alive(entry.pid)) return 'not-running';
+  if (!ours(entry)) return 'not-running';
   if (process.platform === 'win32') {
     await new Promise((resolve) => {
       spawn('taskkill', ['/pid', String(entry.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).once('exit', resolve).once('error', resolve);
@@ -442,12 +465,12 @@ async function stopOne(entry) {
     };
     signal('SIGTERM');
     const deadline = Date.now() + (entry.stopTimeoutSeconds ?? 15) * 1000;
-    while (alive(entry.pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200));
-    if (alive(entry.pid)) signal('SIGKILL');
+    while (ours(entry) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200));
+    if (ours(entry)) signal('SIGKILL');
   }
   const deadline = Date.now() + 5000;
-  while (alive(entry.pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
-  return alive(entry.pid) ? 'still-running' : 'stopped';
+  while (ours(entry) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+  return ours(entry) ? 'still-running' : 'stopped';
 }
 
 /**

@@ -244,7 +244,7 @@ describe('reviewDiff rules', () => {
     ]) {
       const result = review(addDiff(file, [line]));
       assert.equal(found(result, 'test-disabled').length, 1, line);
-      assert.equal(found(result, 'test-disabled')[0].severity, 'major');
+      assert.equal(found(result, 'test-disabled')[0].severity, 'blocker');
     }
     assert.equal(found(review(addDiff('web/app.test.js', ["it('works', () => {});"])), 'test-disabled').length, 0);
   });

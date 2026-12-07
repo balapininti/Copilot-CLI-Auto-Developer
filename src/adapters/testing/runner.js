@@ -116,6 +116,12 @@ export async function runStages(input) {
     }
     const junit = stage === 'compile' || stage === 'static' ? null : collectJUnit(input.repoPath, stageStart - 1000);
     if (status === 'passed' && junit && junit.failures + junit.errors > 0) status = 'failed';
+    // A build that exits cleanly having run no tests (wrong module, tests skipped in the build file) has proved nothing.
+    let note = null;
+    if (status === 'passed' && stage === 'unit' && input.required.includes(stage) && (build.tool === 'maven' || build.tool === 'gradle') && (!junit || junit.tests - junit.skipped <= 0)) {
+      status = 'failed';
+      note = 'The unit stage finished without running a single test. Check the module, and that tests are not skipped in the build.';
+    }
     results.push({
       stage,
       status,
@@ -123,6 +129,7 @@ export async function runStages(input) {
       source: configured?.length ? 'project.yaml' : `default for ${build.tool}`,
       durationMs: Date.now() - stageStart,
       junit,
+      ...(note ? { note } : {}),
       runs,
     });
     if (status !== 'passed') stop = true;

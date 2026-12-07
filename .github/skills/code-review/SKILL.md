@@ -33,7 +33,7 @@ Two gates, both required before a pull request:
 | `schema-change` | blocker until authorized | SQL, DDL or migration files changed |
 | `sql-string-concatenation` | major | SQL built from strings; use bind parameters |
 | `sensitive-data-logged` | major | A log line references a password, token or similar |
-| `test-disabled` | major | `@Disabled`, `@Ignore`, `.skip`, `.only` |
+| `test-disabled` | blocker | `@Disabled`, `@Ignore`, `.skip`, `.only` |
 | `dependency-change` | major / info | Dependencies added or build config changed |
 | `no-test-change` | major | Source changed with no test added or updated |
 | `change-too-large` | major | More than 50 files or 2000 added lines: needs a human and probably splitting |

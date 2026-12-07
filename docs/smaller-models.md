@@ -35,7 +35,7 @@ node scripts\autodev.mjs next --story S-01234 --project orders
 }
 ```
 
-`actor` says who acts: the developer agent, one of the reviewer agents, or you. The steps, in order: read the story, prepare repositories, write the plan, have it evaluated, revise it, implement, test, automated review, independent review, commit, open the pull request, report. If code changes after a gate ran, the next step is that gate again.
+`actor` says who acts: the developer agent, one of the reviewer agents, or you. The steps, in order: read the story, prepare repositories, write the plan, have it evaluated, revise it, have it evaluated once more after a sign-off, ask the user to confirm it, implement (every repository of the story), test, automated review, independent review, commit, open the pull request, report. If code changes after a gate ran, the next step is that gate again.
 
 It is also the quickest way for you to see where a story stands.
 

@@ -132,7 +132,7 @@ Commit your own edits so `git pull` can merge with them, or work from a fork. [d
 C:\DevWorkspace\
   automation\                       this repository
     .github\agents\                 auto-developer, incident-investigator, project-onboarder, plan-reviewer, code-reviewer, test-validator, front-door
-    .github\skills\<name>\SKILL.md  18 shared skills
+    .github\skills\<name>\SKILL.md  23 shared skills
     .github\hooks\autodev.json      preToolUse hook
     scripts\                        autodev.mjs, Bootstrap.ps1, Start-AutoDev.ps1, …
     src\core\  src\adapters\  src\monitoring\  src\workflow\  src\cli\

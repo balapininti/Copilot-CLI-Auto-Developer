@@ -52,6 +52,18 @@ async function changedAgainst(repoPath, baseBranch, dirty) {
 }
 
 /**
+ * What a failed gate found, as one line a step can carry.
+ * @param {Record<string, any> | undefined} gate
+ */
+function gateNotes(gate) {
+  const summary = gate?.summary;
+  if (!summary) return null;
+  if (typeof summary === 'string') return summary.slice(0, 1500);
+  const text = summary.notes ?? (Array.isArray(summary.findings) ? summary.findings.map((/** @type {any} */ finding) => `${finding.severity ?? ''} ${finding.rule ?? ''} ${finding.file ?? ''}: ${finding.message ?? ''}`.trim()).join(' | ') : null) ?? (Array.isArray(summary.stages) ? summary.stages.filter((/** @type {any} */ stage) => stage.passed === false).map((/** @type {any} */ stage) => `stage ${stage.stage ?? stage.name} failed`).join(', ') : null);
+  return text ? String(text).slice(0, 1500) : null;
+}
+
+/**
  * Gather the recorded and on-disk facts nextStep() decides from.
  * @param {import('../main.js').CommandContext} ctx
  * @returns {Promise<{ facts: import('../../workflow/next.js').StoryFacts, run: Record<string, any>, project: ReturnType<import('../main.js').CommandContext['project']> }>}
@@ -73,15 +85,17 @@ export async function gatherFacts(ctx) {
     const facts = {
       name, prepared: Boolean(state.featureBranch), cloneExists: Boolean(status.isRepo), featureBranch: state.featureBranch ?? null,
       currentBranch: null, dirty: false, changedFiles: 0, worktreeBlockers: [], headBlockers: [], pr: state.pr ?? null,
+      released: Boolean(state.released), failures: state.failures ?? {},
     };
     if (status.isRepo) {
       const live = /** @type {any} */ (status);
       facts.currentBranch = live.currentBranch ?? null;
       facts.dirty = Boolean(live.dirty);
       facts.changedFiles = await changedAgainst(repoPath, state.baseBranch, facts.dirty);
-      facts.worktreeBlockers = checkGates(run, name, await git.worktreeTreeId(repoPath)).blockers;
+      const withNotes = (/** @type {Array<Record<string, any>>} */ blockers) => blockers.map((blocker) => ({ ...blocker, notes: blocker.failedForThisCode ? gateNotes(state.gates?.[blocker.gate]) : null }));
+      facts.worktreeBlockers = /** @type {any} */ (withNotes(checkGates(run, name, await git.worktreeTreeId(repoPath)).blockers));
       try {
-        facts.headBlockers = checkGates(run, name, await git.headTreeId(repoPath)).blockers;
+        facts.headBlockers = /** @type {any} */ (withNotes(checkGates(run, name, await git.headTreeId(repoPath)).blockers));
       } catch {
         facts.headBlockers = facts.worktreeBlockers; // no commit yet
       }
@@ -115,11 +129,15 @@ export async function gatherFacts(ctx) {
         readyPasses: plan ? readyPassesOf(plan) : 0,
         passesRequired: planSettings(manifest).passes,
         maxRounds: planSettings(manifest).maxRounds,
+        confirmRequired: planReviewRequired(manifest) && planSettings(manifest).confirm,
+        confirmed: Boolean(plan?.confirmed && plan.confirmed.hash === plan.hash),
         blocking: titles(['P0', 'P1']),
         shouldFix: titles(['P2']),
       },
       repos,
       learningChecked: Boolean(run.learningCheck),
+      legacyEnabled: Boolean(manifest.legacy?.enabled),
+      approvals: listApprovals(ctx.workspace, projectId).filter((approval) => approval.status === 'pending' || approval.status === 'approved').map((approval) => ({ id: approval.id, action: approval.action, summary: approval.summary, status: approval.status })),
       pendingApprovals: listApprovals(ctx.workspace, projectId, { status: 'pending' }).map((approval) => ({ id: approval.id, action: approval.action, summary: approval.summary })),
     },
   };

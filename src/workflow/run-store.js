@@ -99,6 +99,9 @@ export function recordGate(workspace, input) {
   return updateRun(workspace, input.projectId, input.storyId, (run) => {
     const state = repoState(run, input.repo);
     state.gates[input.gate] = { passed: input.passed, treeId: input.treeId, at: new Date().toISOString(), summary: input.summary };
+    // How often a gate has failed for this repository: a change that keeps failing review goes to a person.
+    state.failures ??= {};
+    state.failures[input.gate] = input.passed ? 0 : (state.failures[input.gate] ?? 0) + 1;
     addHistory(run, `gate:${input.gate}`, { repo: input.repo, passed: input.passed, treeId: input.treeId });
     return state.gates[input.gate];
   });
@@ -109,7 +112,7 @@ export function recordGate(workspace, input) {
  * @param {Record<string, any>} run
  * @param {string} repoName
  * @param {string} treeId
- * @returns {{ ok: boolean, blockers: Array<{ gate: string, reason: string }> }}
+ * @returns {{ ok: boolean, blockers: Array<{ gate: string, reason: string, failedForThisCode?: boolean }> }}
  */
 export function checkGates(run, repoName, treeId) {
   const gates = run.repos[repoName]?.gates ?? {};
@@ -117,7 +120,7 @@ export function checkGates(run, repoName, treeId) {
   for (const gate of REQUIRED_GATES) {
     const result = gates[gate];
     if (!result) blockers.push({ gate, reason: 'Not run yet.' });
-    else if (!result.passed) blockers.push({ gate, reason: 'Did not pass.' });
+    else if (!result.passed) blockers.push(result.treeId === treeId ? { gate, reason: 'Did not pass for this code. The code has to change before it is run again.', failedForThisCode: true } : { gate, reason: 'Did not pass.' });
     else if (result.treeId !== treeId) blockers.push({ gate, reason: 'Passed for an earlier version of the code; the change was modified afterwards. Run it again.' });
   }
   return { ok: blockers.length === 0, blockers };

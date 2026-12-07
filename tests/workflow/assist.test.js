@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
+import { decideApproval } from '../../src/core/approvals.js';
 import { main } from '../../src/cli/main.js';
 import { CODE_AREAS, normalizeChecklist, PLAN_AREAS } from '../../src/workflow/checklist.js';
 import { buildContext, compactGuideline, CONTEXT_TASKS } from '../../src/workflow/context.js';
@@ -68,16 +69,52 @@ describe('next step', () => {
     assert.equal(disagreement.step, 'plan-disagreement');
     assert.equal(disagreement.actor, 'user');
     assert.deepEqual(disagreement.details, ['P0: Drops a column']);
+    // A clean clone on another branch is put back by preparing it again; one with changes waits for a person.
     const wrongBranch = nextStep(facts({ repos: [repoFacts({ currentBranch: 'main' })] }));
     assert.equal(wrongBranch.step, 'wrong-branch');
-    assert.equal(wrongBranch.actor, 'user');
+    assert.equal(wrongBranch.actor, 'auto-developer');
+    assert.match(String(wrongBranch.command), /repo prepare/);
+    assert.equal(nextStep(facts({ repos: [repoFacts({ currentBranch: 'main', dirty: true })] })).actor, 'user');
+    assert.equal(nextStep(facts({ storyGaps: ['the story has no acceptance criteria'] })).actor, 'user');
+    // Every evaluation counts against the limit, including a plan that keeps being signed off with new findings.
+    const treadmill = nextStep(facts({ plan: { exists: true, evaluated: true, stale: true, verdict: null, rounds: 6, maxRounds: 6, blocking: [], shouldFix: [] } }));
+    assert.equal(treadmill.step, 'plan-disagreement');
+    assert.match(String(treadmill.command), /plan extend/);
     const gaps = nextStep(facts({ repos: [], storyGaps: ['the story names no release branch'] }));
     assert.match(String(gaps.details?.join(' ')), /Ask the user first: the story names no release branch/);
   });
 
+  test('a gate that failed for the current code sends the author to fix it, not the gate to run again', () => {
+    const failed = (/** @type {string} */ gate, failures = 1) => facts({ repos: [repoFacts({ changedFiles: 2, dirty: true, failures: { [gate]: failures }, worktreeBlockers: [{ gate, reason: 'Did not pass for this code.', failedForThisCode: true, notes: 'OrderDao concatenates SQL' }] })] });
+    const review = nextStep(failed('independent-review'));
+    assert.equal(review.step, 'address-review');
+    assert.equal(review.actor, 'auto-developer');
+    assert.deepEqual(review.details, ['OrderDao concatenates SQL']);
+    assert.equal(nextStep(failed('tests')).step, 'fix-tests');
+    assert.equal(nextStep(failed('automated-review')).step, 'fix-review-findings');
+    const stuck = nextStep(failed('independent-review', 4));
+    assert.equal(stuck.step, 'gate-disagreement');
+    assert.equal(stuck.actor, 'user');
+  });
+
+  test('repositories of one story move forward together, and a pending approval is waited for', () => {
+    const both = facts({ repos: [repoFacts({ changedFiles: 2, dirty: true, worktreeBlockers: [{ gate: 'tests', reason: 'Not run yet.' }] }), repoFacts({ name: 'web-ui' })] });
+    assert.equal(nextStep(both).step, 'implement', 'the second repository is implemented before the first is tested');
+    assert.equal(nextStep(both).repository, 'web-ui');
+    const released = facts({ repos: [repoFacts({ changedFiles: 2 }), repoFacts({ name: 'web-ui', released: true })] });
+    assert.equal(nextStep(released).step, 'open-pull-request');
+    const pending = facts({ repos: [repoFacts({ changedFiles: 2 })], approvals: [{ id: 'apr-1', action: 'bitbucket.createPullRequest', status: 'pending', summary: 'Push x and open a pull request into r for service-api (S-01001)' }] });
+    assert.equal(nextStep(pending).step, 'wait-for-approval');
+    assert.equal(nextStep(pending).actor, 'user');
+    const approved = facts({ repos: [repoFacts({ changedFiles: 2 })], approvals: [{ id: 'apr-1', action: 'bitbucket.createPullRequest', status: 'approved', summary: 'Push x and open a pull request into r for service-api (S-01001)' }] });
+    assert.match(String(nextStep(approved).command), /--approval apr-1$/);
+    const confirm = facts({ plan: { exists: true, evaluated: true, stale: false, verdict: 'ready', rounds: 2, confirmRequired: true, confirmed: false, blocking: [], shouldFix: [] } });
+    assert.equal(nextStep(confirm).step, 'request-plan-confirmation');
+    assert.match(String(nextStep(facts({ legacyEnabled: true, plan: { exists: false, evaluated: false, stale: false, verdict: null, rounds: 0, blocking: [], shouldFix: [] } })).details?.join(' ')), /legacy members/);
+  });
+
   test('carries P2 findings into the implement step and finishes one repository before the next', () => {
     const implement = nextStep(facts({ plan: { exists: true, evaluated: true, stale: false, verdict: 'ready', rounds: 1, blocking: [], shouldFix: ['P2: No test for guest orders'] } }));
-    assert.match(String(implement.details?.join(' ')), /Confirm the plan with the user/);
     assert.match(String(implement.details?.join(' ')), /P2: No test for guest orders/);
     const two = facts({ repos: [repoFacts({ changedFiles: 2, pr: { url: 'x' } }), repoFacts({ name: 'web-ui' })] });
     assert.equal(nextStep(two).repository, 'web-ui');
@@ -327,6 +364,19 @@ The rate is fixed. None open.
       areas: { ...areas, security: { status: 'ok', looked: 'Second reading: no new input, endpoint or logged value.' } },
       findings: [{ priority: 'P2', area: 'tests', title: 'No test for a guest order', detail: 'The plan lists the guest case but plans no test for it.' }, { priority: 'P4', title: 'Name the constant', detail: 'A named constant reads better than a literal.' }],
     });
+    // The evaluations pass; a person confirms the plan and accepts the P2 finding before any code.
+    const request = (await run(['next', '--story', S])).envelope.data.next;
+    assert.equal(request.step, 'request-plan-confirmation');
+    assert.match(request.details.join(' '), /They would be accepting: P2: No test for a guest order/);
+    const asked = (await run(['plan', 'confirm', '--story', S])).envelope.error;
+    assert.equal(asked.code, 'APPROVAL_REQUIRED');
+    const waitingStep = (await run(['next', '--story', S])).envelope.data.next;
+    assert.equal(waitingStep.step, 'wait-for-plan-confirmation');
+    assert.equal(waitingStep.actor, 'user');
+    await decideApproval(ws.workspace, { projectId: 'orders', id: asked.details.approvalId, decision: 'approved', decidedBy: 'tester' });
+    const record = (await run(['next', '--story', S])).envelope.data.next;
+    assert.equal(record.command, `autodev plan confirm --story ${S} --approval ${asked.details.approvalId}`);
+    assert.equal((await run(['plan', 'confirm', '--story', S, '--approval', asked.details.approvalId])).envelope.data.confirmed, true);
     const implement = (await run(['next', '--story', S])).envelope.data.next;
     assert.equal(implement.step, 'implement');
     assert.match(implement.details.join(' '), /P2: No test for a guest order/);

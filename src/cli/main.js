@@ -8,6 +8,7 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -29,6 +30,10 @@ import { scenarioCommands } from './commands/scenario.js';
 
 /** @type {Record<string, { type: 'string' | 'boolean', multiple?: boolean }>} */
 const OPTIONS = {
+  // Text that came from somewhere else (a chat message, a ticket, a log) is never typed on a command line,
+  // where a shell would read it. It is passed in a file or on standard input instead.
+  'from-file': { type: 'string', multiple: true },
+  'from-stdin': { type: 'string' },
   project: { type: 'string' },
   workspace: { type: 'string' },
   'dry-run': { type: 'boolean' },
@@ -36,6 +41,7 @@ const OPTIONS = {
   help: { type: 'boolean' },
   all: { type: 'boolean' },
   force: { type: 'boolean' },
+  'new-branch': { type: 'boolean' },
   strict: { type: 'boolean' },
   headless: { type: 'boolean' },
   'ignore-backoff': { type: 'boolean' },
@@ -150,10 +156,53 @@ function helpText() {
   };
 }
 
+/** Options whose value is the path of a file the command reads. Input given another way is put in a temporary file for them. */
+const PATH_OPTIONS = new Set(['file', 'findings', 'answers', 'checklist']);
+const MAX_INPUT_CHARS = 1_000_000;
+
+/**
+ * Fill options from files and standard input: --from-file text=request.txt, --from-stdin findings.
+ * @param {Record<string, any>} flags
+ * @param {() => string} readStdin
+ */
+function fillFromInput(flags, readStdin) {
+  /** @type {Array<[string, () => string]>} */
+  const sources = [];
+  for (const entry of flags['from-file'] ?? []) {
+    const at = String(entry).indexOf('=');
+    if (at < 1) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, '--from-file is written <option>=<path>, for example --from-file text=request.txt');
+    const file = path.resolve(String(entry).slice(at + 1));
+    sources.push([String(entry).slice(0, at), () => fs.readFileSync(file, 'utf8')]);
+  }
+  if (flags['from-stdin']) sources.push([String(flags['from-stdin']), readStdin]);
+  for (const [raw, read] of sources) {
+    const name = raw.replace(/^--/, '');
+    const option = Object.hasOwn(OPTIONS, name) ? OPTIONS[name] : null;
+    if (!option || option.type !== 'string' || name.startsWith('from-') || name === 'workspace' || name === 'project' || name === 'approval') {
+      throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `"${name}" is not an option that takes text.`);
+    }
+    let text;
+    try {
+      text = read();
+      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+    } catch (error) {
+      throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `Could not read the input for --${name}: ${/** @type {Error} */ (error).message.split('\n')[0]}`);
+    }
+    if (text.length > MAX_INPUT_CHARS) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `The input for --${name} is longer than ${MAX_INPUT_CHARS} characters.`);
+    let value = text.replace(/\r?\n$/, '');
+    if (PATH_OPTIONS.has(name)) {
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'autodev-input-'));
+      value = path.join(folder, name);
+      fs.writeFileSync(value, text);
+    }
+    flags[name] = option.multiple ? [...(flags[name] ?? []), value] : value;
+  }
+}
+
 /**
  * Run the CLI. Returns the exit code; never throws.
  * @param {string[]} argv arguments after the script name
- * @param {{ env?: NodeJS.ProcessEnv, stdout?: (text: string) => void }} [io]
+ * @param {{ env?: NodeJS.ProcessEnv, stdout?: (text: string) => void, stdin?: () => string }} [io]
  * @returns {Promise<number>}
  */
 export async function main(argv, io = {}) {
@@ -173,6 +222,7 @@ export async function main(argv, io = {}) {
       throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, /** @type {Error} */ (error).message);
     }
     const { values: flags, positionals } = parsed;
+    fillFromInput(flags, io.stdin ?? (() => fs.readFileSync(0, 'utf8')));
     dryRun = flags['dry-run'] === true || env.AUTODEV_DRY_RUN === '1';
 
     // Longest match first: "monitor verify-resolution" before "monitor".

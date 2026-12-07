@@ -179,7 +179,14 @@ export async function importInbox(workspace, input) {
           refused.push({ file: label, why: 'The file name must be the member name: one to eight characters.' });
           continue;
         }
-        const bytes = fs.readFileSync(absolute);
+        let bytes;
+        try {
+          bytes = fs.readFileSync(absolute);
+        } catch (error) {
+          // One unreadable file must not leave the others stored without a record.
+          refused.push({ file: label, why: `Could not be read (${/** @type {NodeJS.ErrnoException} */ (error).code ?? 'error'}).` });
+          continue;
+        }
         if (bytes.length === 0 || bytes.length > MAX_MEMBER_BYTES) {
           refused.push({ file: label, why: bytes.length === 0 ? 'The file is empty: the download did not work.' : 'The file is larger than a source member can be.' });
           continue;
@@ -212,6 +219,7 @@ export async function importInbox(workspace, input) {
           fs.rmSync(absolute, { force: true });
           if (!index[key]) savedToday += 1;
           index[key] = entry;
+          atomicWriteJson(paths.index, index); // after every member, so the store and its index never disagree
         }
         imported.push(entry);
       }

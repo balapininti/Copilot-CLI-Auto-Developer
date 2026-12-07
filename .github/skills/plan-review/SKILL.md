@@ -21,6 +21,8 @@ Evaluation is repeated, because one reading does not find everything. A plan is 
 | Anyone | Looked-up facts about the plan | `autodev plan check --story <S-…>` |
 | Anyone | Who uses an identifier | `autodev code refs --symbol <Name>` |
 | Reviewer | Record the evaluation | `autodev plan review --story <S-…> --plan-hash <hash> --verdict ready\|not-ready --reviewer plan-reviewer --findings <review.json> [--not-verified "…"]` |
+| Author | Ask the user to confirm the evaluated plan | `autodev plan confirm --story <S-…> [--approval <id>]` |
+| Author | Ask the user for more rounds at the limit | `autodev plan extend --story <S-…> [--approval <id>]` |
 | Anyone | See whether work may proceed | `autodev run show --story <S-…>` → `plan.readiness` |
 
 ## The plan (author)
@@ -88,7 +90,7 @@ This is the instruction you work to.
 1. `autodev context --story <S-…> --task plan-review`. It returns the plan and `planHash`, the acceptance criteria, the project's rules, `planFacts`, `checklistAreas` and `plan.evaluation` (the round, how many sign-offs the plan has and needs, and the findings of earlier rounds).
 2. Resolve every line of `planFacts.attention`. These are looked-up facts, not verdicts: a file or identifier that was not found, a use of something the plan changes that the plan does not mention, a criterion that shares few words with the plan. Open each and decide.
 3. Read the code the plan touches and its callers (`autodev code refs --symbol <Name>`). Use `autodev db2 describe` for any table or column.
-4. Evaluate the nine areas. Write the review file in a temp folder: one entry per area, then the findings.
+4. Evaluate the nine areas. Write the review as JSON, one entry per area, then the findings. You pass it on standard input in step 5, so it needs no file.
 
    ```json
    {
@@ -120,16 +122,24 @@ This is the instruction you work to.
 5. Record it:
 
    ```
-   autodev plan review --story <S-…> --plan-hash <hash> --verdict not-ready --reviewer plan-reviewer --findings <file>
-   autodev plan review --story <S-…> --plan-hash <hash> --verdict ready --reviewer plan-reviewer --findings <file> --not-verified "what you could not check"
+   @'
+   { "areas": { … }, "findings": [ … ] }
+   '@ | autodev plan review --story <S-…> --plan-hash <hash> --verdict not-ready --reviewer plan-reviewer --from-stdin findings
+
+   @'
+   { "areas": { … }, "findings": [] }
+   '@ | autodev plan review --story <S-…> --plan-hash <hash> --verdict ready --reviewer plan-reviewer --from-stdin findings --not-verified "what you could not check"
    ```
+
+   `@'` and `'@` each stand alone on their line; nothing between them is read by the shell. `--findings <file>` still works where a file exists.
 6. Report to the author: the verdict, the findings most severe first, and what you could not verify.
 
 ## After the evaluation (author)
 
-- **Not ready:** revise the plan to resolve every P0 and P1, `plan submit` again, and return it for evaluation. If you believe a finding is wrong, say why with evidence; do not drop it silently and do not argue the reviewer down. After `planning.maxRounds` evaluations (six by default) without a ready plan, stop and take the disagreement to the user.
-- **Signed off, but `readiness` still names the plan-review gate:** the plan needs a confirming evaluation. Start the plan-reviewer agent again, as a new run, on the same plan. If the sign-off came with P2 findings, resolve them in the plan first: an edit starts the count again, so do it before the confirming evaluation and not after.
-- **Ready (every required sign-off recorded):** show the user the plan together with the P2 findings and what the reviewer could not verify, and wait for them to confirm before implementing. Address P2 findings in the plan or have the user accept them. P3 and P4 are yours to take or leave.
+- **Not ready:** revise the plan to resolve every P0 and P1, `plan submit` again, and return it for evaluation. If you believe a finding is wrong, say why with evidence; do not drop it silently and do not argue the reviewer down.
+- **Signed off, but more sign-offs are needed:** start the plan-reviewer agent again, as a new run, on the same plan. Do not edit the plan for P2 findings at this point: an edit starts the evaluations again, and a plan that is edited after every sign-off never finishes.
+- **Every sign-off recorded:** `autodev plan confirm`. It asks the user to confirm exactly this plan, and shows them the P2 findings they would be accepting and what the reviewer could not verify. They decide in their own terminal; then run it again with `--approval <id>`. If they send it back because of a P2, revise the plan and have it evaluated again. Where the project sets `policies.confirmPlan: allowed`, nobody is asked: the step does not appear, and the P2 findings are yours to address in the code and its tests.
+- **The round limit (`planning.maxRounds`, six by default) counts every evaluation**, whatever its verdict. When it is reached, `plan review` is refused and `autodev next` says `plan-disagreement`: stop and take it to the user. `autodev plan extend` asks them for more rounds; only they can grant it.
 - **During implementation:** if the work has to depart from the plan (a new file, a different approach, a case nobody foresaw), update the plan and have it evaluated again. A plan that no longer describes the change is not a sign-off for it.
 
 ## Errors
@@ -139,7 +149,8 @@ This is the instruction you work to.
 - `CONFLICT`: the plan changed since you read it. Read it again and evaluate the current one.
 - `POLICY_PROHIBITED`: the author tried to record its own evaluation.
 - `INVALID_ARGUMENT` saying the evaluation is a copy: a confirming sign-off repeated the previous checklist word for word. Read the plan and the code again and record what you looked at this time.
-- `GATE_FAILED` on `repo commit` or `pr create` with `gate: plan-review`: the current plan is missing, not evaluated, changed since evaluation, not ready, or has fewer sign-offs than the project requires.
+- `GATE_FAILED` on `plan review` naming the limit: the plan has had every evaluation the project allows. A person decides (`autodev plan extend`).
+- `GATE_FAILED` on `repo commit` or `pr create` with `gate: plan-review`: the current plan is missing, not evaluated, changed since evaluation, not ready, short of its sign-offs, or not confirmed by a person.
 
 ## Rules
 

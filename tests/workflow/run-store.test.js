@@ -61,7 +61,7 @@ describe('run-store', () => {
     await recordAll('S-FAIL', TREE_A, { 'automated-review': false });
     const result = checkGates(loadRun(ws.workspace, P, 'S-FAIL'), 'api', TREE_A);
     assert.equal(result.ok, false);
-    assert.deepEqual(result.blockers, [{ gate: 'automated-review', reason: 'Did not pass.' }]);
+    assert.deepEqual(result.blockers, [{ gate: 'automated-review', reason: 'Did not pass for this code. The code has to change before it is run again.', failedForThisCode: true }]);
   });
 
   test('re-recording a single gate for a new tree leaves the others stale', async () => {

@@ -832,7 +832,7 @@ Run as `node scripts\autodev.mjs <command>` from the automation folder. `autodev
 | Remove a learning (your own terminal) | `learn remove --skill <area> --match "<part of the rule>"` |
 | See the rules in a learnings file, and likely duplicates | `learn review [--scope skill --skill <name>]` |
 | Share skill and agent learnings now | `learn publish` (add `--dry-run` to see what would be pushed) |
-| See which agent a request is for | `route --text "<the request>"` |
+| See which agent a request is for | `route --from-file text=<file holding the request>` (or `--text "…"` for words you typed yourself) |
 | See everything that was done | `audit show`, `audit verify` |
 
 ## Updating and customising
