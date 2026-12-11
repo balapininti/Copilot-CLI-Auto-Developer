@@ -129,7 +129,7 @@ export const monitoringCommands = {
   },
   'dynatrace metrics': {
     summary: 'Query the project\'s configured Dynatrace metric selectors.',
-    usage: 'dynatrace metrics [--metric "<selector from project.yaml>"] [--minutes 15]',
+    usage: 'dynatrace metrics [--metric "<selector from project.yaml>"] [--minutes 15 | --from <iso> --to <iso>]',
     run: (ctx) =>
       withTransport(ctx, 'dynatrace', (transport, manifest) =>
         dynatrace.queryMetrics(transport, manifest.monitoring, {
