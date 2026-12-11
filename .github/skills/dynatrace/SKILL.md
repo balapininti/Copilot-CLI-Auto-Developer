@@ -14,6 +14,7 @@ Run `autodev <command>` as `node "$env:AUTODEV_HOME\scripts\autodev.mjs" <comman
 | Problems in the last N minutes | `autodev dynatrace problems --minutes 30` |
 | Problems in a fixed window | `autodev dynatrace problems --from <ISO> --to <ISO>` |
 | All configured metrics | `autodev dynatrace metrics --minutes 30` |
+| Metrics in a fixed window | `autodev dynatrace metrics --from <ISO> --to <ISO>` |
 | One configured metric | `autodev dynatrace metrics --minutes 30 --metric "builtin:service.response.time:percentile(95)"` |
 
 **Problems** return: id, title, severity level, impact, status, start and end (UTC), affected entities, the root-cause entity Dynatrace named (if any), trace ids found in the evidence, and a link.
