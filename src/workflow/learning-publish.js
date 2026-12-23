@@ -131,7 +131,7 @@ export async function publishLearnings(workspace, input) {
   const root = workspace.automationRoot;
   const { remote, branch } = input;
   const top = await git(root, ['rev-parse', '--show-toplevel']);
-  if (!top.ok || fs.realpathSync(top.out) !== fs.realpathSync(root)) return { published: false, reason: 'The automation folder is not a git repository, so there is nowhere to publish to. Learnings stay in their files.' };
+  if (!top.ok || fs.realpathSync.native(top.out) !== fs.realpathSync.native(root)) return { published: false, reason: 'The automation folder is not a git repository, so there is nowhere to publish to. Learnings stay in their files.' };
   if (!(await git(root, ['remote', 'get-url', remote])).ok) return { published: false, reason: `This repository has no remote named "${remote}". Learnings stay in their files.` };
   const fetched = await git(root, ['fetch', '--quiet', remote]);
   if (!fetched.ok) return { published: false, reason: `Could not reach "${remote}" (${fetched.err || 'no output'}). Learnings stay in their files and go out with the next publish.` };

@@ -91,9 +91,9 @@ function merge3(mine, base, theirs) {
  * @param {{ source: string, target: string, keep?: string[], take?: string[], stagingRoot?: string }} input
  */
 export function planUpgrade(input) {
-  const source = fs.realpathSync(input.source);
+  const source = fs.realpathSync.native(input.source);
   if (!fs.existsSync(input.target)) throw new UpgradeError(`There is no folder ${input.target}.`);
-  const target = fs.realpathSync(input.target);
+  const target = fs.realpathSync.native(input.target);
   const name = packageName(source);
   if (!name || packageName(target) !== name) throw new UpgradeError(`${target} is not an installed copy of this framework (its package.json has another name). Give the automation folder itself.`);
   if (source === target || source.startsWith(target + path.sep) || target.startsWith(source + path.sep)) throw new UpgradeError('The download and the installed copy must be two separate folders.');
