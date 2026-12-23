@@ -10,3 +10,6 @@ coverage/
 .env.*
 # Skills an agent created for one project name that project; they stay on this machine.
 /.github/skills/proj-*/
+
+# Written by scripts/upgrade.mjs into an installed copy
+releases/installed.br

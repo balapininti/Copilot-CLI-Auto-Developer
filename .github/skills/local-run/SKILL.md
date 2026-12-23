@@ -12,7 +12,7 @@ Run `autodev <command>` as `node "$env:AUTODEV_HOME\scripts\autodev.mjs" <comman
 | Step | Command |
 |---|---|
 | How each repository starts, what is stored, what is running | `autodev launch status` |
-| Start one or several, in dependency order | `autodev launch start --repo <name> [--with <name> ...]` or `--all` |
+| Start one or several, in dependency order | `autodev launch start --repo <name> [--with <name> ...] [--story <S-…>]` or `--all` |
 | A server's last output | `autodev launch logs --repo <name> [--limit 80]` |
 | Stop what was started here | `autodev launch stop --repo <name>` or `--all` |
 | Which stored values are missing | `autodev launch secrets` |
@@ -22,7 +22,7 @@ Run `autodev <command>` as `node "$env:AUTODEV_HOME\scripts\autodev.mjs" <comman
 ## Procedure: test against running servers
 
 1. `autodev launch status`. Every repository the test touches must be `configured`, and `stored.ready` must be true.
-2. `autodev launch start --repo <name> --with <other>`. What a repository depends on is started first. It returns when each one answers at its `ready` address.
+2. `autodev launch start --repo <name> --with <other> --story <S-…>`. For work on a story always name it: where stories have folders of their own, the shared clone does not have your change. What a repository depends on is started first. It returns when each one answers at its `ready` address.
 3. Run the tests that need them: the `e2e` or `integration` stage (skill `testing`), a scenario (skill `e2e-scenarios`), or a reproduction.
 4. `autodev launch stop --all`. Always, also when a test failed.
 

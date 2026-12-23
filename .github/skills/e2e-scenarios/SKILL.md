@@ -76,7 +76,7 @@ Write the scenario file inside the repository you are working on or a temp folde
 2. Tell the user the HAR was not copied and that they should delete it: it holds their session.
 3. Work out steps, expectations and code references as above.
 4. `autodev scenario run --file <scenario.json>`. Fix and repeat until `passed` is true. Read `steps.results` for the failing step and `expectations.results` for a call that was not seen (`seen: 0`) or answered differently (`otherStatuses`).
-5. Show the user the scenario and the last trial result, then `autodev scenario propose --file <scenario.json> --reason "…"`. They decide with `autodev approvals review <id> --project <project>` in their own terminal.
+5. Show the user the scenario and the last trial result, then `autodev scenario propose --file <scenario.json> --reason "…"`. They decide the way the command's output says (inside a session: `autodev approvals confirm <id>`, run on its own).
 6. After approval: `autodev scenario apply --approval <id>`.
 
 ## Keeping scenarios current during development

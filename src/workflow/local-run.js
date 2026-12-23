@@ -35,6 +35,7 @@ import { containsSecret, redactString } from '../core/redact.js';
 import { getSecret } from '../core/secrets.js';
 import { atomicWriteJson, ensureDir, readJson, resolveInside, withLock } from '../core/state-store.js';
 import { projectDir, stateDirFor } from '../core/workspace.js';
+import { repoPathFor } from './repo-path.js';
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/;
@@ -323,13 +324,13 @@ export async function runningServers(workspace, projectId) {
 /**
  * Start one or several repositories and wait until each answers.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {{ projectId: string, manifest: Record<string, any>, projectDir: string, repos: string[], env?: NodeJS.ProcessEnv, treeIdOf?: (repoPath: string) => Promise<string | null>, dryRun?: boolean }} input
+ * @param {{ projectId: string, manifest: Record<string, any>, projectDir: string, repos: string[], run?: Record<string, any> | null, env?: NodeJS.ProcessEnv, treeIdOf?: (repoPath: string) => Promise<string | null>, dryRun?: boolean }} input
  */
 export async function startServers(workspace, input) {
   const configs = launchConfigs(workspace, input.projectId, input.manifest);
   const order = startOrder(configs, input.repos);
   const env = input.env ?? process.env;
-  const repoPath = (/** @type {string} */ name) => resolveInside(input.projectDir, input.manifest.repositories.find((/** @type {any} */ repo) => repo.name === name).localPath);
+  const repoPath = (/** @type {string} */ name) => repoPathFor(input.projectDir, input.manifest.repositories.find((/** @type {any} */ repo) => repo.name === name), input.run);
 
   // Every secret is looked up before anything starts, so a missing one stops the whole start and not half of it.
   /** @type {Record<string, Record<string, string>>} */

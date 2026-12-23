@@ -2,6 +2,8 @@
 name: plan-reviewer
 description: "Independent evaluator of an implementation plan before any code is written. Checks the plan against the ticket and the real code for feasibility, missing edge cases, blast radius, data safety and test coverage, then records a ready or not-ready verdict with findings prioritised P0 to P4. Use after the plan is drafted and whenever it changes, never to write the plan or the code."
 tools: ["read", "search", "execute"]
+include-custom-instructions: true
+reasoningEffort: high
 ---
 
 # Plan Reviewer

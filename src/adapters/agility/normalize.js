@@ -5,6 +5,9 @@
  */
 
 import { AutoDevError, ErrorCodes } from '../../core/errors.js';
+import { hashOf } from '../../core/hash.js';
+import { createMasker } from '../../core/identifiers.js';
+import { imagePath } from './images.js';
 
 /** Number prefix -> asset type. Prefixes are the Agility defaults. */
 const PREFIX_TYPES = Object.freeze({ S: 'Story', B: 'Story', D: 'Defect', E: 'Epic' });
@@ -50,20 +53,37 @@ function list(value) {
 
 const ENTITIES = Object.freeze({ '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" });
 
+/** @param {string} text */
+const decode = (text) => text.replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[/** @type {keyof typeof ENTITIES} */ (entity)]);
+
+/**
+ * @param {string} tag
+ * @param {string} name
+ */
+function tagAttribute(tag, name) {
+  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(tag);
+  return match ? (match[1] ?? match[2] ?? match[3]).trim() : '';
+}
+
+/** Text apart from the places where a picture stands. @param {string} text */
+const hasWords = (text) => text.replace(/\[image-\d+\]/g, '').trim().length > 0;
+
 /**
  * Rich-text fields arrive as HTML; reduce them to readable plain text.
  * @param {unknown} html
+ * @param {(src: string, name: string | null) => string} [onImage] what to write where a picture stands
  * @returns {string}
  */
-export function htmlToText(html) {
+export function htmlToText(html, onImage) {
   if (html === null || html === undefined) return '';
   return String(html)
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<img\b[^>]*>/gi, (tag) => (onImage ? onImage(decode(tagAttribute(tag, 'src')), decode(tagAttribute(tag, 'alt')) || null) : ''))
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
     .replace(/<li[^>]*>/gi, '- ')
     .replace(/<[^>]+>/g, '')
-    .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[/** @type {keyof typeof ENTITIES} */ (entity)])
+    .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, decode)
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -107,26 +127,81 @@ function findReleaseBranch(manifest, asset, text) {
 }
 
 /**
+ * Acceptance criteria written into the description, under a heading or after "Acceptance criteria:".
+ * @param {string} description plain text
+ * @returns {string | null}
+ */
+export function criteriaInDescription(description) {
+  const lines = description.split('\n');
+  const start = lines.findIndex((line) => /^[\s#*_-]*acceptance\s+criteria\b[\s*_]*(:|-|$)/i.test(line));
+  if (start < 0) return null;
+  const found = [lines[start].replace(/^[\s#*_-]*acceptance\s+criteria\b[\s*_]*[:-]?[\s*_]*/i, '')];
+  for (const line of lines.slice(start + 1)) {
+    // The next heading ends the section: "Notes:", "## Design". A criterion that ends in a colon starts with a marker or "Given".
+    if (/^\s*(#{1,6}\s+\S|[A-Z][A-Za-z ]{2,40}:\s*$)/.test(line) && !/^\s*(given|when|then|and|scenario)\b/i.test(line)) break;
+    found.push(line);
+  }
+  const text = found.join('\n').trim();
+  return text.length >= 10 && !/^(tbd|tba|n\/?a|none|todo|pending|to (be|follow)\b|will be\b|(please )?(see|refer to)\b.{0,40}(attach|link|doc|comment|design|wiki|confluence|page|below|above))/i.test(text) ? text : null;
+}
+
+/**
  * @param {any} asset one entry of the REST "Assets" array
- * @param {{ manifest: Record<string, any>, baseUrl: string, fetchedVia: 'api' | 'browser', comments?: any[], attachments?: any[] }} context
+ * @param {{ manifest: Record<string, any>, baseUrl: string, fetchedVia: 'api' | 'browser', comments?: any[], attachments?: any[], withSources?: boolean }} context
+ *   withSources: also return where each picture is and what each masked number stands for. For immediate use, never to store or print.
  */
 export function normalizeStory(asset, context) {
   const { manifest, baseUrl } = context;
   const fields = manifest.agility.fields ?? {};
   const oid = String(asset?.id ?? '');
   const number = String(attr(asset, 'Number') ?? '');
-  const description = htmlToText(attr(asset, 'Description'));
-  const acceptanceCriteria = fields.acceptanceCriteria ? htmlToText(attr(asset, fields.acceptanceCriteria)) : '';
   const base = baseUrl.replace(/\/+$/, '');
+
+  /** @type {Array<{ id: string, where: string, name: string | null, src: string }>} */
+  const images = [];
+  const addImage = (/** @type {string} */ where, /** @type {string} */ src, /** @type {string | null} */ name) => {
+    const path = imagePath(src, base);
+    const same = images.find((image) => image.src === src || (path !== null && imagePath(image.src, base) === path));
+    if (same) return `[${same.id}]`;
+    images.push({ id: `image-${images.length + 1}`, where, name, src });
+    return `[image-${images.length}]`;
+  };
+  const textOf = (/** @type {unknown} */ html, /** @type {string} */ where) => htmlToText(html, (src, name) => addImage(where, src, name));
+
+  const rawTitle = String(attr(asset, 'Name') ?? '');
+  const rawDescription = textOf(attr(asset, 'Description'), 'description');
+  const rawCriteria = fields.acceptanceCriteria ? textOf(attr(asset, fields.acceptanceCriteria), 'acceptance criteria') : '';
+  const rawComments = (context.comments ?? []).map((comment) => ({ author: attr(comment, 'Author.Name'), createdAt: attr(comment, 'AuthoredAt'), text: textOf(attr(comment, 'Content'), 'comment') }));
+  const { mask, identifiers } = createMasker([rawTitle, rawDescription, rawCriteria, ...rawComments.map((comment) => comment.text), ...(context.attachments ?? []).flatMap((attachment) => [attr(attachment, 'Name'), attr(attachment, 'Filename')])]);
+  const title = mask(rawTitle);
+  const description = mask(rawDescription);
+  // A picture alone is not criteria that anything can be planned or tested against.
+  const fromField = hasWords(rawCriteria) ? mask(rawCriteria) : '';
+  const section = fromField ? null : criteriaInDescription(description);
+  const fromDescription = section && hasWords(section) ? section : null;
+  const comments = rawComments.map((comment) => ({ ...comment, text: mask(comment.text) }));
+  const attachments = (context.attachments ?? []).map((attachment) => {
+    const attachmentOid = String(attachment?.id ?? '');
+    const entry = {
+      oid: attachmentOid,
+      name: mask(attr(attachment, 'Name')),
+      filename: mask(attr(attachment, 'Filename')),
+      contentType: attr(attachment, 'ContentType'),
+      url: `${base}/attachment.img/${attachmentOid.split(':')[1] ?? ''}`,
+    };
+    if (/^image\//i.test(entry.contentType ?? '') || (!entry.contentType && /\.(png|jpe?g|gif|webp)$/i.test(entry.filename ?? ''))) addImage('attachment', entry.url, entry.filename ?? entry.name);
+    return entry;
+  });
+  const acceptanceCriteria = fromField || fromDescription || '';
 
   return {
     id: number,
     oid,
     type: oid.split(':')[0] || null,
-    title: String(attr(asset, 'Name') ?? ''),
+    title,
     description,
     acceptanceCriteria: acceptanceCriteria || null,
-    acceptanceCriteriaSource: fields.acceptanceCriteria ? `field ${fields.acceptanceCriteria}` : 'not configured',
+    acceptanceCriteriaSource: fromDescription ? 'section of the description' : fields.acceptanceCriteria ? `field ${fields.acceptanceCriteria}` : 'not configured',
     status: attr(asset, 'Status.Name'),
     priority: attr(asset, 'Priority.Name'),
     team: attr(asset, 'Team.Name'),
@@ -140,21 +215,12 @@ export function normalizeStory(asset, context) {
       upstream: list(attr(asset, 'Dependencies.Number')),
       downstream: list(attr(asset, 'Dependants.Number')),
     },
-    comments: (context.comments ?? []).map((comment) => ({
-      author: attr(comment, 'Author.Name'),
-      createdAt: attr(comment, 'AuthoredAt'),
-      text: htmlToText(attr(comment, 'Content')),
-    })),
-    attachments: (context.attachments ?? []).map((attachment) => {
-      const attachmentOid = String(attachment?.id ?? '');
-      return {
-        oid: attachmentOid,
-        name: attr(attachment, 'Name'),
-        filename: attr(attachment, 'Filename'),
-        contentType: attr(attachment, 'ContentType'),
-        url: `${base}/attachment.img/${attachmentOid.split(':')[1] ?? ''}`,
-      };
-    }),
+    comments,
+    attachments,
+    images: images.map(({ src, ...image }) => ({ ...image, name: mask(image.name), ...(context.withSources ? { src } : {}) })),
+    imagesKey: images.length > 0 ? hashOf(images.map((image) => [image.id, imagePath(image.src, base) ?? image.src])) : null,
+    maskedNumbers: [...identifiers().keys()],
+    ...(context.withSources ? { identifiers: identifiers() } : {}),
     url: `${base}/assetdetail.v1?Number=${encodeURIComponent(number)}`,
     fetchedVia: context.fetchedVia,
     fetchedAt: new Date().toISOString(),

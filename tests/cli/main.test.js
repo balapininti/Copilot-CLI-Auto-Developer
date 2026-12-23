@@ -297,9 +297,12 @@ describe('cli main', () => {
       }
     });
 
-    test('there is no non-interactive command that approves', () => {
+    test('the one command that approves without a terminal refuses unless Copilot asked the user', async () => {
       const names = Object.keys(COMMANDS).filter((name) => name.startsWith('approvals'));
-      assert.deepEqual(names.sort(), ['approvals list', 'approvals review', 'approvals show']);
+      assert.deepEqual(names.sort(), ['approvals confirm', 'approvals list', 'approvals review', 'approvals show']);
+      const { envelope } = await run(['approvals', 'confirm', approvalId, '--project', 'orders', ...W]);
+      assert.equal(envelope.error.code, 'POLICY_PROHIBITED');
+      assert.equal(getApproval(ws.workspace, 'orders', approvalId).status, 'pending');
     });
 
     test('another project cannot read this approval', async () => {

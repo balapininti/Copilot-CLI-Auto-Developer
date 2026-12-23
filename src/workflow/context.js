@@ -12,6 +12,7 @@ import { AutoDevError, ErrorCodes } from '../core/errors.js';
 import { loadGuidelines } from '../core/project-context.js';
 import { membersNamedIn } from './legacy.js';
 import { planSettings, readyPassesOf } from './plan.js';
+import { imagesNotSeen } from './ticket-images.js';
 
 /** What each task receives. `guidelines` is the task type understood by loadGuidelines. */
 const TASKS = Object.freeze({
@@ -92,12 +93,18 @@ export function buildContext(workspace, input) {
         status: run.story.status ?? null,
         releaseBranch: run.story.releaseBranch ?? null,
         acceptanceCriteria: run.story.acceptanceCriteria ?? null,
+        ...(run.story.acceptanceCriteriaSource === 'approved' ? { acceptanceCriteriaSource: 'worked out from the story and approved by the user; the ticket has none', assumed: (run.criteria?.items ?? []).filter((/** @type {any} */ item) => item.source === 'assumption').map((/** @type {any} */ item) => item.criterion) } : {}),
+        ...(run.criteria?.items?.some((/** @type {any} */ item) => item.today) ? { todayAndExpected: run.criteria.items.filter((/** @type {any} */ item) => item.today).map((/** @type {any} */ item) => ({ today: item.today, shouldBe: item.criterion })) } : {}),
+        ...(run.criteria?.alsoSeen?.length ? { alsoLooksWrongButNotInTheTicket: run.criteria.alsoSeen } : {}),
+        ...(run.clarifications?.answers?.length ? { clarifiedWithUser: run.clarifications.answers } : {}),
+        ...(run.reproduction ? { reproduction: run.reproduction } : {}),
         ...(spec.description && run.story.description ? { description: clip(String(run.story.description), Math.floor(budget * 0.2)).text } : {}),
         dependencies: run.story.dependencies ?? null,
         readAt: run.story.fetchedAt ?? null,
       }
     : null;
   if (story && !spec.description && run.story.description) left.push('story description (not needed for this task; autodev agility story shows it)');
+  for (const item of imagesNotSeen(run)) left.push(`picture in the ticket not seen: ${item}`);
   if (story && story.acceptanceCriteria === null) left.push('acceptance criteria: none recorded for this story');
 
   const repositories = manifest.repositories

@@ -1,7 +1,8 @@
 ---
 name: project-onboarder
 description: "Onboards a new project by reading what already exists on the machine (clones of its repositories, older skills or prompt files, team documents the user points to), extracting boards, repositories, schemas, services, test commands and process, and proposing the project for the user's approval. Use for \"onboard my project\", \"set up a project from my existing setup\", or when a project is reported as not onboarded. It never develops, and it creates nothing without approval."
-tools: ["read", "search", "edit", "execute"]
+tools: ["read", "search", "edit", "execute", "ask_user"]
+include-custom-instructions: true
 ---
 
 # Project Onboarder

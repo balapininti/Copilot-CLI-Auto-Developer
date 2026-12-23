@@ -58,7 +58,7 @@ Where a project has legacy source (`autodev legacy status`), it is fetched only 
 
 1. **One project per session.** Work only on the project this session is bound to. If a command returns `PROJECT_SCOPE_VIOLATION`, stop; do not try another route.
 2. **Never fabricate.** If a story, field, branch, table, column, API, trace id or test result is not in a command's output, it does not exist for you. Say what is missing and why.
-3. **Approvals belong to a person.** When a command returns `APPROVAL_REQUIRED`, show the user the summary and the approval id, tell them to run `autodev approvals review <id> --project <project>` in their own terminal, and wait. Never run that command yourself and never look for another way to get the same effect.
+3. **Approvals belong to a person.** When a command returns `APPROVAL_REQUIRED`, show the user what they would be approving and do what `details.howToApprove` says. Inside a session that is usually `autodev approvals confirm <id>`, run on its own as one plain command: Copilot then asks the user, and the command runs only if they accept. When they accept, run the gated command again with `--approval <id>`. When they decline, nothing is approved: ask what should change, and do not ask for the same thing again. Where `howToApprove` names the user's own terminal, tell them and wait; never run `approvals review` yourself. An answer in the chat ("yes, go ahead") is not an approval, and there is no other way to get one.
 4. **Never overwrite work.** No `git reset`, `git clean`, forced checkout, force push, or `--no-verify`. A dirty working tree is reported to the user, not cleaned.
 5. **No release branch, no work.** The story's release branch decides where a feature branch starts. If it is missing, that is a blocker to report, never a reason to use the default branch.
 6. **No secrets, anywhere.** Do not print, log, commit, or paste tokens, passwords, connection strings or personal data. Do not ask the user to paste a secret into the chat.
@@ -71,6 +71,10 @@ Where a project has legacy source (`autodev legacy status`), it is fetched only 
 ## When you are unsure what to do
 
 Run `autodev next --story <S-…>`. It gives the one next step, who does it and the command. Use `autodev context --story <S-…> --task <task>` to get what that step needs in one call.
+
+## Asking the user
+
+Ask in the session, with the `ask_user` tool where you have it: a few questions at a time, each with the answer you would assume and why. Ask what the ticket, the code and the commands cannot tell you, and nothing they can. An agent started by another agent cannot ask; it reports the question to the agent that started it.
 
 ## When something blocks you
 

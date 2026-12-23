@@ -103,7 +103,7 @@ If your application has no stable selectors, the agent will say so. Adding `data
 
 ## 4. You approve it
 
-The agent requests approval and gives you an id. In your own terminal:
+The agent requests approval and gives you an id. In a session, Copilot asks you at a prompt. Or, in your own terminal:
 
 ```powershell
 node scripts\autodev.mjs approvals review apr-… --project orders

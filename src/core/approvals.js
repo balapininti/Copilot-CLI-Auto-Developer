@@ -43,6 +43,9 @@ export const Actions = Object.freeze({
   PUBLISH_DOCS: 'docs.publish',
   LAUNCH_CONFIG: 'launch.config',
   CREATE_SKILL: 'skill.create',
+  CONFIRM_CRITERIA: 'story.acceptanceCriteria',
+  NOT_A_DEFECT: 'story.notADefect',
+  VIEW_IMAGES: 'agility.viewImages',
   CONFIRM_PLAN: 'plan.confirm',
   EXTEND_PLAN: 'plan.extendRounds',
   PRODUCTION_CHANGE: 'production.change',
@@ -276,9 +279,11 @@ export async function restoreApproval(workspace, input) {
 }
 
 /**
- * @param {Approval} approval
+ * How a person decides this request at a terminal. Inside a session the CLI
+ * replaces it with the way to ask them there (see core/session-approval.js).
+ * @param {{ id: string, projectId: string }} approval
  */
-function approveHint(approval) {
+export function approveHint(approval) {
   return `A person must run, in their own terminal (not through the agent): autodev approvals review ${approval.id} --project ${approval.projectId}`;
 }
 

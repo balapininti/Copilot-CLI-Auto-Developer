@@ -24,7 +24,7 @@ Copilot supplies the reasoning. The framework supplies the rules, and enforces t
 | `project-onboarder` | Builds a new project from repository clones, older skills and documents you point it at; you approve the result |
 | `front-door` | Sorts a request that arrives with no agent chosen and hands it to the one agent that does that work. Does none of the work itself |
 
-**Twenty-three skills**, one per capability: Agility, Bitbucket, DB2, Java/Spring, testing, plan review, code review, browser automation, end-to-end scenarios, Splunk, Dynatrace, incident correlation, root-cause analysis, handoff, authentication, project context, onboarding and learning. They are generic; everything specific to your team lives in the project folder.
+**Twenty-four skills**, one per capability: Agility, Bitbucket, DB2, Java/Spring, testing, plan review, code review, browser automation, end-to-end scenarios, Splunk, Dynatrace, incident correlation, root-cause analysis, handoff, authentication, project context, onboarding and learning. They are generic; everything specific to your team lives in the project folder.
 
 **One command line, `autodev`**, which does the work and enforces the rules. Agents can act only through it.
 
@@ -87,9 +87,9 @@ node scripts\autodev.mjs agility verify   --project <id>
 
 Then, in the session: *"Implement story S-01234 from board 501."*
 
-The agent reads the story, writes a plan, has it evaluated, and shows you the plan and any remaining findings to confirm before it writes code.
+The agent reads the story, works out acceptance criteria for you to approve if it has none, asks what is unclear, writes a plan, has it evaluated, and shows you the plan and any remaining findings to confirm before it writes code.
 
-When it reaches something that needs your approval (a pull request, a ticket, a scenario, a learning), it gives you an approval id. Review and decide it **in a separate terminal**:
+When it reaches something that needs your approval (a pull request, a ticket, a scenario, a learning), Copilot shows you the content and asks. Nothing is approved by an answer in the chat. You can also decide in a separate terminal, which is the only way for a new project or a new skill:
 
 ```powershell
 node scripts\autodev.mjs approvals review apr-1a2b3c4d5e6f --project <id>
@@ -124,6 +124,8 @@ Skills and agents are plain Markdown under `.github\skills\` and `.github\agents
 | How an agent uses a capability, for every project | The skill or agent file |
 | What a command does or enforces | The code under `src\`, with tests |
 
+**Downloaded a new version, and have your own changes in the copy you use?** Start Copilot in the new download and say *"Upgrade my installed copy at C:\DevWorkspace\automation with this version. Use the upgrade skill."* It replaces what you did not change, merges what you did, and applies nothing while there is a conflict. See [docs/upgrading.md](docs/upgrading.md).
+
 Commit your own edits so `git pull` can merge with them, or work from a fork. [docs/setup.md](docs/setup.md#updating-and-customising) has the details.
 
 ## Workspace layout
@@ -132,7 +134,7 @@ Commit your own edits so `git pull` can merge with them, or work from a fork. [d
 C:\DevWorkspace\
   automation\                       this repository
     .github\agents\                 auto-developer, incident-investigator, project-onboarder, plan-reviewer, code-reviewer, test-validator, front-door
-    .github\skills\<name>\SKILL.md  23 shared skills
+    .github\skills\<name>\SKILL.md  24 shared skills
     .github\hooks\autodev.json      preToolUse hook
     scripts\                        autodev.mjs, Bootstrap.ps1, Start-AutoDev.ps1, …
     src\core\  src\adapters\  src\monitoring\  src\workflow\  src\cli\
@@ -157,7 +159,7 @@ Copilot CLI discovers agents and skills from `.github\agents` and `.github\skill
 | Repositories cloned only from approved URLs; dirty clones preserved | Host allowlist; no reset, clean or force exists in the code |
 | The story's release branch is the base; a missing one is a blocker | Verified on the remote; no fallback to the default branch |
 | No commit or PR until the story's plan has been independently evaluated as ready | The verdict is bound to the hash of the plan; a P0 or P1 finding cannot be signed off; the author cannot record its own evaluation (`policies.planReview`) |
-| A review sign-off covers every area | A ready plan verdict and a passing code review each need a nine-area checklist stating what was looked at; a missing or unchecked area is refused |
+| A review sign-off covers every area | A ready plan verdict and a passing code review each need a checklist (nine and ten areas) stating what was looked at; a missing or unchecked area is refused |
 | A PR only after tests, automated review and independent review pass for the exact code | Gate results are bound to a git tree id |
 | No PR, ticket, comment, schema change or start of defect work without the configured approval | Approvals bound to a SHA-256 of the exact payload, single-use, decided at a real terminal |
 | A baseline end-to-end scenario cannot be changed without approval | Only `scenario apply` writes one; an edited scenario fails its integrity check and is not run as a baseline; an update names every expectation it removes |
@@ -213,6 +215,8 @@ node scripts\autodev.mjs help
 | [docs/corporate-network.md](docs/corporate-network.md) | VPN, proxies, certificate authorities, SSO, allowlists, troubleshooting |
 | [docs/secrets.md](docs/secrets.md) | Where secrets live, how to store and rotate them, least-privilege guidance |
 | [docs/db2.md](docs/db2.md) | Driver installation, connection profiles, what the SQL guard allows |
+| [docs/upgrading.md](docs/upgrading.md) | Bringing a copy with your own changes up to a new download |
+| [docs/sessions.md](docs/sessions.md) | When to start a new session, fewer permission prompts, several stories at once |
 | [docs/rollback.md](docs/rollback.md) | How to undo anything the framework did |
 | [docs/roadmap.md](docs/roadmap.md) | The six phases, what is built, and the exit check that verifies each |
 | [docs/acceptance.md](docs/acceptance.md) | Each acceptance criterion and where it is demonstrated |

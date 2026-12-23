@@ -18,6 +18,14 @@ DB2 uses its own approved native authentication through a stored connection prof
 | Columns of a table | `autodev db2 describe --schema <SCHEMA> --table <TABLE>` |
 | One SELECT | `autodev db2 query --sql "SELECT … WHERE ID = ?" --param <value> [--param <value>] [--max-rows 50]` |
 
+## Records a ticket is about
+
+- A Social Security number in a ticket is a label such as `[SSN-1]`. Use it as the parameter and name the ticket: `autodev db2 query --story <D-…> --sql "… = ?" --param SSN-1`. `SSN-1:dashed` gives 123-45-6789 form. The rows come back with the label in place of the number.
+- To find what is wrong with a record, read it together with one that is right (`WHERE K IN (?, ?)`) and compare column by column. Look for history or audit tables with `db2 tables`: the current row may no longer show what was there before.
+- Say which database you read. If it may not be the environment the ticket is about, ask.
+- A masked column can hide a difference. Say so instead of reporting the rows as equal.
+- Rows show what happened. They do not show what is right, unless the ticket or the user says that record is correct.
+
 ## What the guard enforces
 
 - One statement, `SELECT` or `WITH … SELECT` only. `INSERT`, `UPDATE`, `DELETE`, `MERGE`, DDL, `CALL`, `SET`, `SELECT INTO`, `FOR UPDATE` and data-change table references are rejected (`SQL_REJECTED`).

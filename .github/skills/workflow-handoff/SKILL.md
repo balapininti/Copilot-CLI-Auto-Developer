@@ -40,7 +40,7 @@ Handoff is not permission to change code. A queued defect becomes workable only 
 
 ## For the investigator
 
-- `autodev handoff authorize` on a task that needs approval returns `APPROVAL_REQUIRED` with an approval id. Give it to the user; they decide in their own terminal. Do not rerun in a loop.
+- `autodev handoff authorize` on a task that needs approval returns `APPROVAL_REQUIRED` with an approval id. Follow `howToApprove`; the user decides. Do not rerun in a loop.
 - A `blocked` task with a mapping problem is an onboarding action for the project owner.
 
 ## After deployment

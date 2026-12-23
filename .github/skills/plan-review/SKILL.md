@@ -39,6 +39,8 @@ Markdown with all of these headings. Write "None", with the reason, where one do
 | `## Risks and rollback` | What could go wrong in production, who else is affected, and how the change is undone. |
 | `## Assumptions and open questions` | Everything taken as true without checking, and everything the user must answer. |
 
+A large story may add **`## Slices`**: the order in which it is built, each slice working from end to end (one case through every layer), never one layer at a time. One line each, `1. [service-api, web-ui] A member sees the discount on the order page`. Each is compiled and unit-tested before the next is started. Leave the heading out for a change that is small enough to build at once.
+
 Name real things. "Update the service layer" cannot be evaluated; "`PricingService.price()` reads the rate from `APP.DISCOUNT` by `CUSTOMER_ID`" can.
 
 ## The evaluation (reviewer)
@@ -138,7 +140,7 @@ This is the instruction you work to.
 
 - **Not ready:** revise the plan to resolve every P0 and P1, `plan submit` again, and return it for evaluation. If you believe a finding is wrong, say why with evidence; do not drop it silently and do not argue the reviewer down.
 - **Signed off, but more sign-offs are needed:** start the plan-reviewer agent again, as a new run, on the same plan. Do not edit the plan for P2 findings at this point: an edit starts the evaluations again, and a plan that is edited after every sign-off never finishes.
-- **Every sign-off recorded:** `autodev plan confirm`. It asks the user to confirm exactly this plan, and shows them the P2 findings they would be accepting and what the reviewer could not verify. They decide in their own terminal; then run it again with `--approval <id>`. If they send it back because of a P2, revise the plan and have it evaluated again. Where the project sets `policies.confirmPlan: allowed`, nobody is asked: the step does not appear, and the P2 findings are yours to address in the code and its tests.
+- **Every sign-off recorded:** `autodev plan confirm`. It asks the user to confirm exactly this plan, and shows them the P2 findings they would be accepting and what the reviewer could not verify. They decide the way `howToApprove` says; then run it again with `--approval <id>`. If they send it back because of a P2, revise the plan and have it evaluated again. Where the project sets `policies.confirmPlan: allowed`, nobody is asked: the step does not appear, and the P2 findings are yours to address in the code and its tests.
 - **The round limit (`planning.maxRounds`, six by default) counts every evaluation**, whatever its verdict. When it is reached, `plan review` is refused and `autodev next` says `plan-disagreement`: stop and take it to the user. `autodev plan extend` asks them for more rounds; only they can grant it.
 - **During implementation:** if the work has to depart from the plan (a new file, a different approach, a case nobody foresaw), update the plan and have it evaluated again. A plan that no longer describes the change is not a sign-off for it.
 

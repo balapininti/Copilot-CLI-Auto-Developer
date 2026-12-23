@@ -39,6 +39,7 @@ repositories:
       compile: [["mvnw.cmd", "-B", "-q", "-DskipTests", "compile"]]
       unit: [["mvnw.cmd", "-B", "test"]]
       integration: [["mvnw.cmd", "-B", "verify", "-Pintegration"]]
+    # format: [["mvnw.cmd", "-B", "spotless:apply"]]   # run before the tests; set it to format only changed files
   - name: web-ui
     urlEnv: WEB_UI_REPO_URL
     localPath: repos/web-ui
@@ -140,6 +141,7 @@ policies:
   schemaChanges: approval-required
   dbWrites: prohibited
   confirmPlan: approval-required        # a person confirms the evaluated plan before any commit; "allowed" for unattended runs
+  viewTicketImages: approval-required   # ask before a ticket's pictures are opened: they can show personal data
   planReview: required                  # no commit or PR until the story's plan is independently evaluated as ready; "advisory" records without blocking
   productionChanges: prohibited
 
@@ -177,3 +179,15 @@ monitoring:
     createTicket: approval-required
     autoStartDevelopment: false
     productionRemediation: prohibited
+
+# Optional. Shown with their defaults; uncomment to change.
+# branching:
+#   worktrees: false                    # true: each story in its own folder, so several can be in progress
+# models:                               # names as shown under /model; null uses the agent file or the session's model
+#   planReviewer: null
+#   planConfirmer: null                 # a different model for the second evaluation finds what the first one misses
+#   codeReviewer: null
+# tests:
+#   reproduceDefects: required          # off: do not ask for a failing test before a defect is fixed
+# policies:
+#   approvalPlace: session              # separate-terminal: decide approvals only in a terminal of your own

@@ -19,7 +19,7 @@ import { createTransport } from '../core/auth.js';
 import { AutoDevError, ErrorCodes } from '../core/errors.js';
 import { envValue } from '../core/manifest.js';
 import { redactString } from '../core/redact.js';
-import { resolveInside } from '../core/state-store.js';
+import { repoPathFor } from './repo-path.js';
 import { checkPlan, planReviewRequired, planSettings } from './plan.js';
 import { addHistory, checkGates, loadRun, repoState, updateRun } from './run-store.js';
 
@@ -49,6 +49,7 @@ export function buildDescription(run, repoName, diff, notes) {
     ...(Array.isArray(tests.stages) && tests.stages.length > 0
       ? tests.stages.map((/** @type {any} */ stage) => `- ${stage.stage}: ${stage.status}${stage.junit ? ` (${stage.junit.tests} tests, ${stage.junit.failures + stage.junit.errors} failed, ${stage.junit.skipped} skipped)` : ''}`)
       : ['- No stage results recorded.']),
+    ...(run.reproduction ? [run.reproduction.reproduced ? `- Defect reproduced before the fix: a ${run.reproduction.stage} test failed on the original code (${run.reproduction.repository}).` : `- Defect not reproduced by a test: ${run.reproduction.reason}`] : []),
     '',
     '### Review',
     `- Automated checks: ${automated.counts ? `${automated.counts.blocker} blocker, ${automated.counts.major} major, ${automated.counts.minor} minor` : 'not recorded'}`,
@@ -76,8 +77,8 @@ export async function createPullRequest(workspace, input) {
   if (!repo) {
     throw new AutoDevError(ErrorCodes.PROJECT_SCOPE_VIOLATION, `Repository "${repoName}" is not part of project "${projectId}".`);
   }
-  const repoPath = resolveInside(input.projectDir, repo.localPath);
   const run = loadRun(workspace, projectId, storyId);
+  const repoPath = repoPathFor(input.projectDir, repo, run);
   const state = run.repos[repoName];
   if (!state?.featureBranch || !state.baseBranch) {
     throw new AutoDevError(ErrorCodes.GATE_FAILED, `No feature branch has been prepared for ${repoName} on story ${storyId}. Run: autodev repo prepare`);

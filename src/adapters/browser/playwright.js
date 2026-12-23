@@ -332,8 +332,8 @@ async function runStep(page, step, options) {
  * HTTP through the signed-in browser profile. Requests carry the session the
  * user established in that profile; no cookie is read or copied out.
  * @param {BrowserSession} session
- * @param {{ url: string, method?: string, headers?: Record<string, string>, body?: unknown, timeoutMs?: number }} request
- * @returns {Promise<{ status: number, body: any, text: string, contentType: string }>}
+ * @param {{ url: string, method?: string, headers?: Record<string, string>, body?: unknown, timeoutMs?: number, binary?: boolean }} request
+ * @returns {Promise<{ status: number, body: any, text: string, contentType: string, bytes?: Buffer }>}
  */
 export async function browserFetch(session, request) {
   const response = await session.context.request.fetch(request.url, {
@@ -344,8 +344,9 @@ export async function browserFetch(session, request) {
     maxRedirects: 0,
     failOnStatusCode: false,
   });
-  const text = await response.text();
   const contentType = response.headers()['content-type'] ?? '';
+  if (request.binary) return { status: response.status(), body: null, text: '', contentType, bytes: await response.body() };
+  const text = await response.text();
   let body = text;
   if (contentType.includes('json')) {
     try {

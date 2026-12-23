@@ -9,12 +9,18 @@ import * as git from '../../adapters/bitbucket/git.js';
 import { listApprovals } from '../../core/approvals.js';
 import { AutoDevError, ErrorCodes } from '../../core/errors.js';
 import { runCommand } from '../../core/exec.js';
-import { resolveInside, safeId } from '../../core/state-store.js';
+import { safeId } from '../../core/state-store.js';
 import { PLAN_AREAS, CODE_AREAS } from '../../workflow/checklist.js';
 import { buildContext, CONTEXT_TASKS } from '../../workflow/context.js';
+import { agreedNotADefect, isDefect } from '../../workflow/criteria.js';
+import { imagesNotSeen } from '../../workflow/ticket-images.js';
 import { nextStep, progress } from '../../workflow/next.js';
 import { checkPlan, planReviewRequired, planSettings, readyPassesOf } from '../../workflow/plan.js';
 import { checkPlanFacts, referencesAcrossRepos } from '../../workflow/plan-check.js';
+import { repoPathFor } from '../../workflow/repo-path.js';
+import { sliceProgress } from '../../workflow/slices.js';
+import { recordActivity } from '../../core/session-activity.js';
+import { decidableInSession } from '../../core/session-approval.js';
 import { routeRequest } from '../../workflow/route.js';
 import { checkGates, loadRun } from '../../workflow/run-store.js';
 import { storyOf } from './integrations.js';
@@ -23,11 +29,12 @@ import { storyOf } from './integrations.js';
  * Clones of the project's repositories that exist on disk.
  * @param {{ manifest: Record<string, any>, dir: string }} project
  * @param {string | null} [only]
+ * @param {Record<string, any> | null} [run] the story whose own folders to use, where it has them
  */
-function clonesOf(project, only = null) {
+function clonesOf(project, only = null, run = null) {
   return project.manifest.repositories
     .filter((/** @type {any} */ repo) => !only || repo.name === only)
-    .map((/** @type {any} */ repo) => ({ name: repo.name, path: resolveInside(project.dir, repo.localPath) }))
+    .map((/** @type {any} */ repo) => ({ name: repo.name, path: repoPathFor(project.dir, repo, run) }))
     .filter((/** @type {{ name: string, path: string }} */ repo) => fs.existsSync(repo.path));
 }
 
@@ -79,7 +86,7 @@ export async function gatherFacts(ctx) {
   for (const [name, state] of Object.entries(/** @type {Record<string, any>} */ (run.repos ?? {}))) {
     const repo = manifest.repositories.find((/** @type {any} */ candidate) => candidate.name === name);
     if (!repo) continue;
-    const repoPath = resolveInside(dir, repo.localPath);
+    const repoPath = repoPathFor(dir, repo, run);
     const status = fs.existsSync(repoPath) ? await git.inspectRepo(repoPath) : { exists: false, isRepo: false };
     /** @type {import('../../workflow/next.js').RepoFacts} */
     const facts = {
@@ -119,6 +126,10 @@ export async function gatherFacts(ctx) {
       storyRead: Boolean(run.story),
       storyGaps,
       projectRepositories: manifest.repositories.map((/** @type {any} */ repo) => repo.name),
+      defect: isDefect(storyId),
+      notADefect: agreedNotADefect(run),
+      database: manifest.database.engine === 'db2',
+      ...imageFacts(run, manifest),
       planRequired: planReviewRequired(manifest),
       plan: {
         exists: Boolean(plan),
@@ -135,12 +146,30 @@ export async function gatherFacts(ctx) {
         shouldFix: titles(['P2']),
       },
       repos,
+      clarified: Boolean(run.clarifications || run.criteria),
+      reproduction: /^D-/.test(storyId) && manifest.tests.reproduceDefects !== 'off' ? (run.reproduction ? 'recorded' : 'needed') : 'not-applicable',
+      slices: sliceProgress(run),
+      models: manifest.models,
+      canAskHere: (action) => Boolean(ctx.env.AUTODEV_SESSION_ID) && decidableInSession(manifest, action),
       learningChecked: Boolean(run.learningCheck),
       legacyEnabled: Boolean(manifest.legacy?.enabled),
-      approvals: listApprovals(ctx.workspace, projectId).filter((approval) => approval.status === 'pending' || approval.status === 'approved').map((approval) => ({ id: approval.id, action: approval.action, summary: approval.summary, status: approval.status })),
+      approvals: listApprovals(ctx.workspace, projectId).filter((approval) => approval.status === 'pending' || approval.status === 'approved').map((approval) => ({ id: approval.id, action: approval.action, summary: approval.summary, status: approval.status, storyId: /** @type {any} */ (approval.preview)?.storyId ?? null, planHash: /** @type {any} */ (approval.preview)?.planHash ?? null })),
+      planHash: run.plan?.hash ?? null,
       pendingApprovals: listApprovals(ctx.workspace, projectId, { status: 'pending' }).map((approval) => ({ id: approval.id, action: approval.action, summary: approval.summary })),
     },
   };
+}
+
+/**
+ * @param {Record<string, any>} run
+ * @param {Record<string, any>} manifest
+ * @returns {{ images: 'none' | 'unseen' | 'settled', imagesNotSeen: string[] }}
+ */
+function imageFacts(run, manifest) {
+  if (!run.story?.imagesKey) return { images: 'none', imagesNotSeen: [] };
+  if (run.images?.key === run.story.imagesKey) return { images: 'settled', imagesNotSeen: imagesNotSeen(run) };
+  if (manifest.policies.viewTicketImages === 'prohibited') return { images: 'settled', imagesNotSeen: ['the ticket\'s pictures (this project does not allow opening them)'] };
+  return { images: 'unseen', imagesNotSeen: imagesNotSeen(run) };
 }
 
 /** @type {Record<string, import('../main.js').Command>} */
@@ -149,8 +178,16 @@ export const assistCommands = {
     summary: 'The one next step for a story: who acts, the command, and why. Worked out from what is recorded, so no step is skipped or repeated.',
     usage: 'next --story <S-01234>',
     run: async (ctx) => {
-      const { facts } = await gatherFacts(ctx);
-      return { storyId: facts.storyId, next: nextStep(facts), progress: progress(facts), waitingForYou: facts.pendingApprovals ?? [] };
+      const { facts, project } = await gatherFacts(ctx);
+      const next = nextStep(facts);
+      if (!ctx.dryRun) {
+        try {
+          recordActivity(ctx.workspace, ctx.env.AUTODEV_SESSION_ID, { projectId: project.projectId, storyId: facts.storyId, step: next.step, repository: next.repository, title: next.title, actor: next.actor, asksUser: Boolean(next.asksUser) });
+        } catch {
+          // Only the reminders of the session hooks depend on this.
+        }
+      }
+      return { storyId: facts.storyId, next, progress: progress(facts), waitingForYou: facts.pendingApprovals ?? [] };
     },
   },
 
@@ -166,7 +203,7 @@ export const assistCommands = {
       }
       // A reviewer starts from looked-up facts about the plan, not from the plan's own account of the code.
       const planFacts = task === 'plan-review' && run.plan
-        ? await checkPlanFacts({ planText: run.plan.text, criteriaText: run.story?.acceptanceCriteria, schemas: project.manifest.database?.schemas ?? [], repos: clonesOf(project) })
+        ? await checkPlanFacts({ planText: run.plan.text, criteriaText: run.story?.acceptanceCriteria, schemas: project.manifest.database?.schemas ?? [], repos: clonesOf(project, null, run) })
         : undefined;
       const bundle = buildContext(ctx.workspace, {
         projectId: project.projectId, manifest: project.manifest, run, task, repo,
@@ -194,7 +231,7 @@ export const assistCommands = {
       const storyId = storyOf(ctx);
       const run = loadRun(ctx.workspace, project.projectId, storyId);
       if (!run.plan) throw new AutoDevError(ErrorCodes.NOT_FOUND, `No plan has been submitted for ${storyId}. Run: autodev plan submit`);
-      const repos = clonesOf(project);
+      const repos = clonesOf(project, null, run);
       const facts = await checkPlanFacts({ planText: run.plan.text, criteriaText: run.story?.acceptanceCriteria, schemas: project.manifest.database?.schemas ?? [], repos });
       return { storyId, planHash: run.plan.hash, version: run.plan.version, readiness: checkPlan(run, planSettings(project.manifest)), searchedRepositories: repos.map((repo) => repo.name), ...facts };
     },
@@ -202,14 +239,14 @@ export const assistCommands = {
 
   'code refs': {
     summary: 'Where an identifier is used across the project\'s repositories (whole-word search). Use it to find callers before changing something.',
-    usage: 'code refs --symbol <Identifier> [--repo <name>]',
+    usage: 'code refs --symbol <Identifier> [--repo <name>] [--story <S-01234>]',
     run: async (ctx) => {
       const project = ctx.project();
       const symbol = ctx.need('symbol');
       if (!/^[A-Za-z_][A-Za-z0-9_]{1,80}$/.test(symbol)) {
         throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, '--symbol is one identifier: a class, method, function, constant or field name.');
       }
-      const repos = clonesOf(project, ctx.flags.repo ? String(ctx.flags.repo) : null);
+      const repos = clonesOf(project, ctx.flags.repo ? String(ctx.flags.repo) : null, ctx.flags.story ? loadRun(ctx.workspace, project.projectId, storyOf(ctx)) : null);
       if (repos.length === 0) throw new AutoDevError(ErrorCodes.NOT_FOUND, 'No clone to search. Prepare a repository first: autodev repo prepare');
       const references = await referencesAcrossRepos(repos, symbol);
       return {

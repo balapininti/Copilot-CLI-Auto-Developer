@@ -16,6 +16,7 @@ import http from 'node:http';
  * @property {Array<Record<string, any>>} defects
  * @property {Array<Record<string, any>>} comments
  * @property {Array<Record<string, any>>} attachments
+ * @property {Record<string, Buffer>} images path -> bytes
  * @property {Array<Record<string, any>>} pullRequests
  * @property {Array<Record<string, any>>} splunkEvents
  * @property {Array<Record<string, any>>} problems
@@ -34,6 +35,7 @@ export function createMockState(seed = {}) {
     defects: [],
     comments: [],
     attachments: [],
+    images: {},
     pullRequests: [],
     splunkEvents: [],
     problems: [],
@@ -114,6 +116,13 @@ function handler(state) {
 
     const raw = method === 'GET' ? '' : await readBody(request);
     const where = url.searchParams.get('where');
+
+    const image = Object.hasOwn(state.images, url.pathname) ? state.images[url.pathname] : null;
+    if (image) {
+      response.writeHead(200, { 'content-type': 'image/png' });
+      response.end(image);
+      return;
+    }
 
     // ---- Agility rest-1.v1 -------------------------------------------------
     const data = /^\/rest-1\.v1\/Data\/(\w+)(?:\/(\d+))?$/.exec(url.pathname);

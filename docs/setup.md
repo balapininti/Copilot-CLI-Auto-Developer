@@ -36,7 +36,7 @@ One command line, `autodev`, does the actual work and enforces the rules. Agents
 
 ## How configuration works
 
-**You never edit a skill.** The 23 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
+**You never edit a skill.** The 24 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
 
 | What the skills need to know | Where you put it | How |
 |---|---|---|
@@ -358,13 +358,17 @@ The launcher validates the project, checks that the agents and skills are discov
 | `-Project <id>` | Bind the session to one project. A session works on one project only |
 | `-Agent <name>` | Start a different agent. Default `auto-developer` |
 | `-Model <name>` | Run the session on a particular model: the name Copilot CLI shows under `/model` |
+| `-AllowReadCommands` | `autodev` commands that only read run without a permission prompt |
 | `-InstallUserLevel` | Also copy the agents and skills to `~\.copilot` first |
 
 First-session checks, because these have not been exercised in a signed-in session yet:
 
 1. `/agent` lists `auto-developer`, `incident-investigator`, `project-onboarder`, `plan-reviewer`, `code-reviewer`, `test-validator`, `front-door`.
-2. `/skills list` shows the 23 skills, plus any an agent created.
+2. `/skills list` shows the 24 skills, plus any an agent created.
 3. Ask the agent to run `git push`. The hook should refuse it.
+4. At the first approval, a Copilot prompt starting with YOUR APPROVAL IS NEEDED appears. Decline it once: `autodev approvals list` must still say pending. If no prompt appears, set `policies.approvalPlace: separate-terminal` ([unsupported.md](unsupported.md)).
+
+[sessions.md](sessions.md) covers when to start a new session, and working on several stories at once.
 
 **Which model.** The framework is built so that a smaller model still gets the workflow right: the order of steps, the context for each task and the look-ups are done by commands, not left to the model. If you have access to a stronger model, the two reviewer agents are where it is worth using. [smaller-models.md](smaller-models.md) explains both, including how to run a reviewer on a different model.
 
@@ -378,20 +382,20 @@ What happens, and what you will be asked:
 
 | # | Step | Who | What you see or do |
 |---|---|---|---|
-| 1 | Read the story | agent | It tells you what the ticket is missing (release branch, acceptance criteria). **You answer.** |
+| 1 | Read the story | agent | It tells you what the ticket is missing. **You answer** what only you know. If there are no acceptance criteria, it works them out from the ticket and the code and **you approve** the list, in the session. For a defect you see TODAY next to SHOULD BE. If the ticket has pictures, you are asked before they are opened |
 | 2 | Prepare repositories | agent | It says which repositories are affected and why, clones them and creates the feature branch from the release branch |
-| 3 | Write the plan | agent | Goal, acceptance criteria, changes, edge cases, tests, risks, assumptions |
+| 3 | Write the plan | agent | First it asks what is unclear. Then: goal, acceptance criteria, changes, edge cases, tests, risks, assumptions |
 | 4 | Evaluate the plan | `plan-reviewer` | Findings ranked P0 (blocking) to P4 (optional). P0 and P1 send the plan back for revision |
 | 5 | Confirm the plan | **you** | You see the plan, the remaining P2 findings and what the reviewer could not verify. **You confirm** before any code is written |
-| 6 | Implement | agent | The smallest change that satisfies the plan, with tests |
+| 6 | Implement | agent | For a defect, first a test that fails because of it. Then the smallest change that satisfies the plan, with tests |
 | 7 | Test | agent | Every configured stage, plus the end-to-end scenarios the change touches |
 | 8 | Automated review | agent | Checks for secrets, disabled TLS, string-built SQL, disabled tests and similar |
-| 9 | Independent review | `code-reviewer` | A verdict covering nine areas, including whether the change matches the plan |
-| 10 | Commit and open the PR | agent | **You approve** the exact pull request content in a separate terminal |
+| 9 | Independent review | `code-reviewer` | A verdict covering ten areas, including whether the change matches the plan |
+| 10 | Commit and open the PR | agent | **You approve** the exact pull request content |
 | 11 | Learning check | agent | It saves rules from what went wrong on this story or keeps recurring, and the report lists them. (With `learning.persistence: explicit-approval-only`, **you approve** each one first.) |
 | 12 | Report | agent | PR links, what was tested, what is left open, what is waiting for you |
 
-Approvals are always decided by you, in a **separate terminal**, where you see the exact content:
+Approvals are always decided by you. In a session, Copilot shows you the exact content and asks; a "yes" typed in the chat does not count. A few (a new project, a new skill) are decided in a **separate terminal**, as is everything if you set `policies.approvalPlace: separate-terminal`, and you can always do it there:
 
 ```powershell
 node scripts\autodev.mjs approvals review apr-1a2b3c4d5e6f --project orders
@@ -430,7 +434,7 @@ Once a story has gone through, give the project a baseline of end-to-end checks 
 2. In your browser, open the developer tools, go to **Network**, tick **Preserve log**, do one journey from start to finish with made-up data, and choose **Export HAR**.
 3. In a session: *"Build an end-to-end scenario called place-order from C:\Temp\orders.har."*
 4. The framework keeps only a sanitized outline of the journey (no headers, cookies, tokens or values). The agent uses the code base to work out the screens and selectors and tries the scenario in Edge until it passes.
-5. You approve the finished scenario in your own terminal. Delete the HAR: it contains your session.
+5. You approve the finished scenario. Delete the HAR: it contains your session.
 
 ```powershell
 node scripts\autodev.mjs scenario list --project orders
@@ -467,7 +471,7 @@ Learning is always on. By default a rule the agent proposes is saved at once, wi
 
 For each one the agent either proposes a rule or sets it aside with a reason. It also proposes a rule for any correction you gave it that will apply again.
 
-**You approve the exact text**, in your own terminal:
+**You approve the exact text**, at Copilot's prompt or in your own terminal:
 
 ```powershell
 node scripts\autodev.mjs learn list --project orders                  # what is proposed, with its evidence
@@ -554,7 +558,7 @@ learning:
   persistence: explicit-approval-only      # default: auto-save
 ```
 
-The agent then stages each rule with an approval request, and nothing is written until you approve it in your own terminal. Any value other than `auto-save` that the framework does not recognise is also treated as requiring approval.
+The agent then stages each rule with an approval request, and nothing is written until you approve it. Any value other than `auto-save` that the framework does not recognise is also treated as requiring approval.
 
 ## Running your repositories locally for tests
 
@@ -817,7 +821,7 @@ Run as `node scripts\autodev.mjs <command>` from the automation folder. `autodev
 | Onboard a project | `onboard-project`, or `onboard scan` / `onboard propose` / `onboard apply` |
 | See what a project is missing | `project validate --project <id>` |
 | Check access | `auth status`, `agility verify` |
-| Decide an approval (your own terminal) | `approvals review <id> --project <id>` |
+| Decide an approval (your own terminal; in a session Copilot asks) | `approvals review <id> --project <id>` |
 | See what is waiting for you | `next --story <S-…>` (`waitingForYou`), or `approvals list --status pending --project <id>` |
 | See the next step of a story | `next --story <S-…>` |
 | See a story's plan and its evaluation | `plan show --story <S-…>` |
@@ -852,6 +856,8 @@ node scripts\autodev.mjs discovery verify
 - **Start a new Copilot session afterwards.** Agents and skills are read when a session starts; a running session keeps the old ones.
 - **If you ran `discovery install`,** run it again. It made a copy in `~\.copilot`, and that copy is what needs refreshing.
 - **After a larger update,** run `node scripts\autodev.mjs project validate --project <id>` in case a setting was added, and `autodev help` to see new commands.
+
+**You download the repository instead of cloning it, or have edits you never committed?** Do not copy files over by hand. [upgrading.md](upgrading.md): start Copilot in the new download and ask it to upgrade your copy; it keeps your changes.
 
 ### Before you edit a skill, check whether you need to
 
