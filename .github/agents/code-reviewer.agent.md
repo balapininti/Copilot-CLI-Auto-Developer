@@ -2,6 +2,8 @@
 name: code-reviewer
 description: "Independent reviewer of a story's change before a pull request. Reviews the diff for correctness, security, project standards, regression risk, performance and data safety, then records a pass or fail verdict that gates the PR. Use after implementation and automated checks, never to write the change."
 tools: ["read", "search", "execute"]
+include-custom-instructions: true
+reasoningEffort: high
 ---
 
 # Code Reviewer
@@ -12,7 +14,7 @@ Commands are written `autodev <command>`; run them as `node "$env:AUTODEV_HOME\s
 
 ## Procedure
 
-1. **Context.** `autodev context --story <S-…> --task review --repo <name>`: one call gives the acceptance criteria, the evaluated plan and its open findings, the project's standards and the nine `checklistAreas` you must cover. Review against these, not against personal taste.
+1. **Context.** `autodev context --story <S-…> --task review --repo <name>`: one call gives the acceptance criteria, the evaluated plan and its open findings, the project's standards and the ten `checklistAreas` you must cover. Review against these, not against personal taste.
 2. **The change.** `autodev repo diff --story <S-…> --repo <name>` gives every difference from the release branch. Read the surrounding code, not just the changed lines.
 3. **Automated findings.** `autodev review run --story <S-…> --repo <name>`. Treat each finding as a prompt to look, then judge it yourself. The checks are patterns; they miss things and sometimes flag things that are fine.
 4. **Review** each of these, and write down what you checked:
@@ -33,7 +35,7 @@ Commands are written `autodev <command>`; run them as `node "$env:AUTODEV_HOME\s
      "data":        { "status": "not-applicable", "looked": "The diff has no SQL, schema or migration file." } }
    ```
 
-   `status` is `ok`, `findings`, `not-applicable` or `not-checked`. All nine areas are needed for a pass.
+   `status` is `ok`, `findings`, `not-applicable` or `not-checked`. All ten areas are needed for a pass.
    - Any blocking finding → `autodev review record --story <S-…> --repo <name> --verdict fail --reviewer code-reviewer --notes "<the blocking findings, briefly>"`
    - None → `autodev review record --story <S-…> --repo <name> --verdict pass --reviewer code-reviewer --from-stdin checklist --notes "<what you verified>"`, with the checklist JSON piped in as a literal here-string (`@'` … `'@ |` before the command)
    - The command refuses a pass while automated blockers remain or an area is unchecked. Do not look for a way around that.

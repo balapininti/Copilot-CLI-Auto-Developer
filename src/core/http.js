@@ -137,11 +137,13 @@ function errorForStatus(status, service, bodySnippet) {
  * @property {typeof fetch} [fetchImpl]
  * @property {import('./logger.js').Logger} [logger]
  * @property {number} [backoffBaseMs]
+ * @property {boolean} [binary] return the body as bytes (a picture), not as text
+ * @property {number} [maxBytes] with binary: refuse a larger body
  */
 
 /**
  * @param {HttpRequest} request
- * @returns {Promise<{ status: number, headers: Headers, body: any, text: string }>}
+ * @returns {Promise<{ status: number, headers: Headers, body: any, text: string, bytes?: Buffer }>}
  */
 export async function httpRequest(request) {
   assertTlsPolicy();
@@ -176,15 +178,22 @@ export async function httpRequest(request) {
         redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
       });
-      const text = await response.text();
+      const tooLarge = () => new AutoDevError(ErrorCodes.UPSTREAM_ERROR, `${service} sent more than ${request.maxBytes} bytes.`, { details: { service } });
+      if (response.ok && request.maxBytes && Number(response.headers.get('content-length')) > request.maxBytes) {
+        await response.body?.cancel();
+        throw tooLarge();
+      }
+      const bytes = request.binary ? Buffer.from(await response.arrayBuffer()) : null;
+      if (response.ok && bytes && request.maxBytes && bytes.length > request.maxBytes) throw tooLarge();
+      const type = response.headers.get('content-type') ?? '';
+      const text = !bytes ? await response.text() : response.ok && !type.includes('text/') ? '' : bytes.toString('utf8');
       logger.debug('http', { service, method, path: url.pathname, status: response.status, ms: Date.now() - started, attempt });
 
       if (response.ok) {
-        const contentType = response.headers.get('content-type') ?? '';
-        if (contentType.includes('text/html') && /<form[^>]+(login|signin|saml)|name=["']SAMLRequest/i.test(text)) {
+        if (type.includes('text/html') && /<form[^>]+(login|signin|saml)|name=["']SAMLRequest/i.test(text)) {
           throw new AutoDevError(ErrorCodes.AUTH_REQUIRED, `${service} answered with a sign-in page instead of data.`, { details: { service } });
         }
-        return { status: response.status, headers: response.headers, body: parseBody(text, contentType), text };
+        return { status: response.status, headers: response.headers, body: parseBody(text, type), text, ...(bytes ? { bytes } : {}) };
       }
 
       lastError = errorForStatus(response.status, service, text.slice(0, 300));

@@ -13,6 +13,7 @@
 import path from 'node:path';
 
 import { AutoDevError, ErrorCodes } from '../core/errors.js';
+import { maskStoredStory } from '../core/identifiers.js';
 import { atomicWriteJson, ensureDir, readJson, safeId, withLock } from '../core/state-store.js';
 import { stateDirFor } from '../core/workspace.js';
 
@@ -35,8 +36,11 @@ function runFile(workspace, projectId, storyId) {
  * @returns {Record<string, any>}
  */
 export function loadRun(workspace, projectId, storyId) {
+  const stored = readJson(runFile(workspace, projectId, storyId), /** @type {Record<string, any> | null} */ (null));
+  // Tickets read by an older version were stored with the numbers in them.
+  if (stored?.story) maskStoredStory(stored.story);
   return (
-    readJson(runFile(workspace, projectId, storyId), null) ?? {
+    stored ?? {
       projectId,
       storyId,
       story: null,

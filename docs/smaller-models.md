@@ -12,7 +12,7 @@ Copilot CLI runs whichever model you select. A smaller, faster model follows cle
 | Context filling with long outputs, so later decisions get worse | One trimmed bundle per task, inside a size budget, that says what it left out. Empty guideline sections and template text are removed. | `autodev context --story S-… --task plan\|plan-review\|implement\|test\|review` |
 | Not finding everything that uses the code being changed | A whole-word search across every repository of the project. | `autodev code refs --symbol Name` |
 | Evaluating a plan from the plan's own description of the code | Looked-up facts: which named files and identifiers exist, which uses of them the plan does not mention, which acceptance criteria the plan may have skipped. | `autodev plan check --story S-…` |
-| A review that is silent about a whole class of problem | A sign-off needs a nine-area checklist with what was looked at for each. A missing or unchecked area is refused. | `plan review`, `review record --checklist` |
+| A review that is silent about a whole class of problem | A sign-off needs a checklist (nine areas for a plan, ten for code) with what was looked at for each. A missing or unchecked area is refused. | `plan review`, `review record --checklist` |
 | Long instructions diluting the important ones | The developer agent's file is a short loop around `autodev next` with one worked example; detail lives in skills, which load only when needed. | |
 
 ### The loop
@@ -35,7 +35,7 @@ node scripts\autodev.mjs next --story S-01234 --project orders
 }
 ```
 
-`actor` says who acts: the developer agent, one of the reviewer agents, or you. The steps, in order: read the story, prepare repositories, write the plan, have it evaluated, revise it, have it evaluated once more after a sign-off, ask the user to confirm it, implement (every repository of the story), test, automated review, independent review, commit, open the pull request, report. If code changes after a gate ran, the next step is that gate again.
+`actor` says who acts: the developer agent, one of the reviewer agents, or you. The steps, in order: read the story, look at its pictures, work out missing acceptance criteria, prepare repositories, settle what is unclear, write the plan, have it evaluated, revise it, have it evaluated once more after a sign-off, ask the user to confirm it, implement (every repository of the story), test, automated review, independent review, commit, open the pull request, report. If code changes after a gate ran, the next step is that gate again.
 
 It is also the quickest way for you to see where a story stands.
 
@@ -47,7 +47,7 @@ The agent file is in the model's context for the whole session; skills are loade
 |---|---|---|
 | `auto-developer.agent.md` | 8,395 characters | 5,371 |
 | `plan-reviewer.agent.md` | 3,167 | 2,613 |
-| Each of the 23 skills | a repeated 390-character preamble | one line |
+| Each of the then 23 skills | a repeated 390-character preamble | one line |
 
 ## Choosing the model
 
@@ -59,13 +59,18 @@ The agent file is in the model's context for the whole session; skills are loade
 
 **For the reviewers.** The two reviewer agents are where judgement matters most: a missed problem in a plan or a review is the expensive kind. If your plan includes a stronger model than the one you use day to day, the reviewers are where to spend it.
 
-GitHub's reference for custom agents lists a `model` property in an agent file ("Model to use when this custom agent executes. If unset, inherits the default model"). Its documentation only confirms that property for VS Code and the JetBrains, Eclipse and Xcode IDEs; it does not say whether Copilot CLI honours it, and this has not been tested here. To try it, add one line to the frontmatter of `.github/agents/plan-reviewer.agent.md` and `.github/agents/code-reviewer.agent.md`:
+Both reviewer agents ask for high reasoning effort (`reasoningEffort: high` in their files). To give them a model of their own, name it in `project.yaml`; `autodev next` then tells the agent which one to start each reviewer with:
 
 ```yaml
-model: <name shown under /model>
+models:
+  planReviewer: <name shown under /model>
+  planConfirmer: <a different model>     # the second evaluation; another model misses different things
+  codeReviewer: <name shown under /model>
 ```
 
-Then check whether it took effect: start the reviewer and ask which model it is running on, or look at `/model`. If Copilot CLI ignores the property, the sure way is to run the reviewer in its own session:
+Copilot CLI also reads a `model:` line in an agent file, and `/subagents` sets one for your machine. A model named when an agent is started comes before both. If the session's model is set to Auto, Copilot's documentation says started agents always use the session's model, so choose a named one.
+
+None of this has been seen in a session yet. To check, ask the reviewer which model it is running on. The sure way is to run the reviewer in its own session:
 
 ```powershell
 .\scripts\Start-AutoDev.ps1 -Project orders -Agent plan-reviewer -Model <stronger model>

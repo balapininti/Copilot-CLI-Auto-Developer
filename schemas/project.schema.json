@@ -102,6 +102,7 @@
           "type": { "enum": ["java-spring", "ui", "other", null] },
           "schemas": { "$ref": "#/definitions/stringList" },
           "tests": { "$ref": "#/definitions/testCommands" },
+          "format": { "$ref": "#/definitions/commandList", "description": "Commands that format the code, run before the tests so the tests see the formatted code." },
           "launch": {
             "type": "object",
             "additionalProperties": false,
@@ -191,7 +192,8 @@
           "type": "string",
           "pattern": "\\{storyId\\}"
         },
-        "protected": { "$ref": "#/definitions/stringList" }
+        "protected": { "$ref": "#/definitions/stringList" },
+        "worktrees": { "type": "boolean", "description": "true: each story gets its own folder (a git worktree) under repos/.worktrees, so several stories can be in progress at once." }
       }
     },
     "tech": {
@@ -207,6 +209,7 @@
           "items": { "enum": ["compile", "static", "unit", "integration", "contract", "regression", "e2e"] }
         },
         "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 240 },
+        "reproduceDefects": { "enum": ["required", "off"], "description": "required (default): a defect is fixed only after a test that fails because of it was recorded, or a reason why there can be none." },
         "authSkill": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "description": "The team's own skill that produces a token (a JWT, for instance) for calling the application in tests." }
       }
     },
@@ -217,6 +220,16 @@
       "properties": {
         "readyPasses": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Independent sign-offs in a row the same plan text needs before work may start. Default 2: a second reading regularly finds what the first missed." },
         "maxRounds": { "type": "integer", "minimum": 3, "maximum": 12, "description": "Evaluations after which a plan that is still not ready goes to a person. Default 6." }
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Model the agent asks for when it starts a reviewer, by the name shown under /model. A different model for the confirming evaluation finds what the first one misses.",
+      "properties": {
+        "planReviewer": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$" },
+        "planConfirmer": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$" },
+        "codeReviewer": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$" }
       }
     },
     "guidelines": { "$ref": "#/definitions/stringList" },
@@ -334,6 +347,8 @@
         "launchConfig": { "$ref": "#/definitions/policy", "description": "Whether an agent may record how a repository is started locally." },
         "createSkill": { "$ref": "#/definitions/policy", "description": "Whether an agent may create a skill for this project. A skill for every project always needs a person." },
         "confirmPlan": { "enum": ["approval-required", "allowed"], "description": "approval-required: a person confirms the evaluated plan, and accepts its remaining P2 findings, before any commit. allowed: work goes on as soon as the evaluations pass." },
+        "viewTicketImages": { "$ref": "#/definitions/policy", "description": "Whether the pictures in a ticket may be downloaded and shown to the agent. approval-required (default): the user is asked for each ticket, because a picture can show personal data that is not masked." },
+        "approvalPlace": { "enum": ["session", "separate-terminal"], "description": "session (default): Copilot asks the person at a prompt in the running session. separate-terminal: approvals are decided only with \"autodev approvals review\" in a terminal of their own. Creating a project or a skill always needs the separate terminal." },
         "planReview": {
           "description": "required: no commit or pull request until the story's plan has been independently evaluated as ready. advisory: the evaluation is recorded but does not block.",
           "enum": ["required", "advisory"]

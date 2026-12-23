@@ -1,7 +1,8 @@
 ---
 name: front-door
 description: "Start here when it is not clear which agent a request needs. Sorts a request (a ticket to implement, a problem to investigate, tests to run, a change or plan to review, a project to onboard, or a question about the project) and hands it to the one agent that does that work. Use when a request arrives without an agent chosen, from a person or from another program. It does none of the work itself."
-tools: ["read", "search", "edit", "execute", "agent"]
+tools: ["read", "search", "edit", "execute", "agent", "ask_user"]
+include-custom-instructions: true
 ---
 
 # Front Door

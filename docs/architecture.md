@@ -84,7 +84,7 @@ Copilot CLI finds custom agents in `.github/agents` of the folder it is started 
 
 **Facts are looked up before anything is judged.** Whether a named file exists and who else uses a class are not matters of opinion, so `plan check` and `code refs` find them, and the reviewer starts from them.
 
-**A sign-off names what it covered.** A ready plan verdict and a passing code review each carry a nine-area checklist stating what was looked at. An area left out or unchecked is refused.
+**A sign-off names what it covered.** A ready plan verdict and a passing code review each carry a checklist (nine areas for a plan, ten for code) stating what was looked at. An area left out or unchecked is refused.
 
 **Learning is always attempted and, by default, saved without review.** Every story ends with a search of the recorded history for evidence worth turning into a rule. A proposed rule is saved at once and marked as not reviewed, unless the project owner requires a person to approve its exact text first; either way there is one write path, an integrity record, and a way for a person to remove a rule.
 
@@ -126,8 +126,13 @@ The agent asks `autodev next` before every step; the order below is computed fro
 ```
 project resolve -> session select
    -> agility story       the ticket; its acceptance criteria are kept with the story
+   -> agility images      the ticket's pictures, once the user agrees to open them
+   -> story criteria      when the ticket has none: worked out from ticket, code and data, approved by the user;
+                          for a defect, what happens today against what should happen
+      story not-a-defect  or: it works as intended; the user agrees, and no code is changed
    -> repo prepare        clone/reuse, verify release branch, create feature branch
    -> context, code refs  one trimmed bundle for planning; who uses what will change
+   -> story clarify       what could be understood in two ways, settled with the user
    -> plan submit         the written plan: criteria, changes, edge cases, tests, risks
    -> plan check          looked-up facts: named files and identifiers, unmentioned callers,
                           criteria the plan may skip
@@ -136,11 +141,12 @@ project resolve -> session select
                           (every evaluation counts against planning.maxRounds, six by default)
    -> plan confirm        the user confirms exactly that plan and accepts its P2 findings
                           (skipped when policies.confirmPlan is "allowed")
-   -> edit code           the agent, inside projects/<id>/repos only
+   -> test reproduce      a defect only: a test that fails on the code as it is
+   -> edit code           the agent, inside projects/<id>/repos only; slice by slice if the plan has slices
    -> test run            records gate "tests"              (tree id)
       scenario run        affected end-to-end scenarios; evidence, not a gate
    -> review run          records gate "automated-review"   (tree id)
-   -> code-reviewer       nine-area checklist; records gate "independent-review" (tree id)
+   -> code-reviewer       ten-area checklist; records gate "independent-review" (tree id)
    -> repo commit         refused unless the plan is ready and all three gates match the working tree
    -> pr create           gates checked against the commit, then the createPR policy,
                           then push + open PR. Never merged.

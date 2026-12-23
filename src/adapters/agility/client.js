@@ -15,6 +15,8 @@ import { AutoDevError, ErrorCodes } from '../../core/errors.js';
 import { isMissing } from '../../core/manifest.js';
 import { attr, normalizeStory, parseWorkitemId, storySelection } from './normalize.js';
 
+export { parseWorkitemId };
+
 const DATA = '/rest-1.v1/Data';
 
 /**
@@ -86,8 +88,9 @@ export async function listBoards(transport) {
  * @param {import('../../core/auth.js').Transport} transport
  * @param {Record<string, any>} manifest
  * @param {string} workitemId
+ * @param {{ withSources?: boolean }} [options] see normalizeStory
  */
-export async function readStory(transport, manifest, workitemId) {
+export async function readStory(transport, manifest, workitemId, options = {}) {
   const { id, assetType } = parseWorkitemId(workitemId);
   const response = await transport.request({
     path: dataPath(assetType, { where: `Number=${quote(id)}`, sel: storySelection(manifest).join(',') }),
@@ -111,6 +114,7 @@ export async function readStory(transport, manifest, workitemId) {
     fetchedVia: transport.mode === 'token' ? 'api' : 'browser',
     comments,
     attachments,
+    withSources: options.withSources,
   });
 }
 

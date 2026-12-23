@@ -7,7 +7,8 @@ import path from 'node:path';
 
 import * as git from '../../adapters/bitbucket/git.js';
 import { AutoDevError, ErrorCodes } from '../../core/errors.js';
-import { ensureDir } from '../../core/state-store.js';
+import { ensureDir, safeId } from '../../core/state-store.js';
+import { loadRun } from '../../workflow/run-store.js';
 import { launchConfigs, launchPaths, PROPOSABLE_PROGRAMS, proposeLaunch, runningServers, secretStatus, startServers, stopServers, tailLog } from '../../workflow/local-run.js';
 import { listGeneratedSkills, proposeSkill, removeSkill, skillDraftPaths } from '../../workflow/skill-authoring.js';
 
@@ -65,14 +66,17 @@ export const localRunCommands = {
   },
   'launch start': {
     summary: 'Start one or several repositories locally, in dependency order, and wait until each answers.',
-    usage: 'launch start --repo <name> [--with <name> ...] | --all',
-    run: (ctx) => {
+    usage: 'launch start --repo <name> [--with <name> ...] | --all  [--story <S-01234>]',
+    run: async (ctx) => {
       const project = ctx.project();
       const configs = launchConfigs(ctx.workspace, project.projectId, project.manifest);
-      return startServers(ctx.workspace, {
+      const started = await startServers(ctx.workspace, {
         projectId: project.projectId, manifest: project.manifest, projectDir: project.dir, repos: reposOf(ctx, configs), env: ctx.env, dryRun: ctx.dryRun,
+        // With worktrees, a story's code is in its own folder: --story starts that one.
+        run: ctx.flags.story ? loadRun(ctx.workspace, project.projectId, safeId(String(ctx.flags.story).toUpperCase(), 'story id')) : null,
         treeIdOf: async (repoPath) => (fs.existsSync(path.join(repoPath, '.git')) ? git.worktreeTreeId(repoPath) : null),
       });
+      return project.manifest.branching.worktrees && !ctx.flags.story ? { ...started, codeUsed: 'The project\'s shared clone, not the code of any story. To run a story\'s code: add --story <S-…>.' } : started;
     },
   },
   'launch stop': {

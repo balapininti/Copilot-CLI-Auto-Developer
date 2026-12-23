@@ -2,6 +2,7 @@
 name: test-validator
 description: "Runs and interprets the build and test stages for a story's repositories (compile, static checks, unit, integration, contract, regression, end-to-end) and reports exactly what passed, failed or could not run. Use when test results need running or diagnosing without changing production code."
 tools: ["read", "search", "execute"]
+include-custom-instructions: true
 ---
 
 # Test Validator

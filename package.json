@@ -1,6 +1,6 @@
 {
   "name": "copilot-cli-auto-developer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Windows-first, locally executed, MCP-free automation framework for GitHub Copilot CLI: ticket-to-PR and monitoring-to-defect workflows with approval gates enforced in code.",
   "type": "module",
   "license": "MIT",
@@ -19,6 +19,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -p jsconfig.json",
     "check": "npm run lint && npm run typecheck && npm test",
+    "release:history": "node scripts/build-release-history.mjs",
     "demo": "node scripts/autodev.mjs demo e2e",
     "verify:discovery": "node scripts/autodev.mjs discovery verify"
   },

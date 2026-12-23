@@ -77,7 +77,8 @@ export function parseDiff(patch) {
   return files;
 }
 
-const isTest = (/** @type {string} */ file) => /(^|\/)(src\/test\/|tests?\/|__tests__\/|e2e\/)|(Test|Tests|IT|Spec)\.(java|kt)$|\.(test|spec)\.[jt]sx?$/.test(file);
+export const isTestFile = (/** @type {string} */ file) => /(^|\/)(src\/test\/|tests?\/|__tests__\/|e2e\/)|(Test|Tests|IT|Spec)\.(java|kt)$|\.(test|spec)\.[jt]sx?$/.test(file);
+const isTest = isTestFile;
 const isSource = (/** @type {string} */ file) => /\.(java|kt|[jt]sx?|vue)$/.test(file) && !isTest(file);
 const isSchemaChange = (/** @type {string} */ file) =>
   /\.(sql|ddl)$/i.test(file) || /(^|\/)(db\/migration|migrations?|liquibase|flyway|changelog)\//i.test(file) || /changelog.*\.(xml|ya?ml|json)$/i.test(file);

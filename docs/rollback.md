@@ -60,4 +60,4 @@ Project folders (`projects\<id>`) hold your manifests, guidelines and clones; ke
 
 ## Upgrading
 
-The framework is a git repository: `git pull`, `npm ci`, `npm run check`, then `autodev discovery verify` (and `discovery install` again if you use user-level installation). State files are plain JSON and are read with defaults for missing fields. Before an upgrade that changes state shape, the release notes will say so; a copy of the `state` folder is a complete backup.
+The framework is a git repository: For a copy with your own edits that is not a git clone, see [upgrading.md](upgrading.md), which also covers undoing an upgrade. In a git clone: `git pull`, `npm ci`, `npm run check`, then `autodev discovery verify` (and `discovery install` again if you use user-level installation). State files are plain JSON and are read with defaults for missing fields. Before an upgrade that changes state shape, the release notes will say so; a copy of the `state` folder is a complete backup.

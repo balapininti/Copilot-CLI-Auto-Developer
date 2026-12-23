@@ -12,12 +12,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { getApproval } from '../core/approvals.js';
 import { AutoDevError, ErrorCodes, exitCodeFor, toAutoDevError } from '../core/errors.js';
 import { assertTlsPolicy } from '../core/http.js';
 import { createLogger } from '../core/logger.js';
 import { loadManifest } from '../core/manifest.js';
 import { resolveProjectScope } from '../core/project-context.js';
 import { fail, ok } from '../core/result.js';
+import { decidableInSession } from '../core/session-approval.js';
 import { resolveWorkspace } from '../core/workspace.js';
 import { integrationCommands } from './commands/integrations.js';
 import { deployedCommands } from './commands/deployed.js';
@@ -27,6 +29,7 @@ import { monitoringCommands } from './commands/monitoring.js';
 import { projectCommands } from './commands/project.js';
 import { assistCommands } from './commands/assist.js';
 import { scenarioCommands } from './commands/scenario.js';
+import { storyCommands } from './commands/story.js';
 
 /** @type {Record<string, { type: 'string' | 'boolean', multiple?: boolean }>} */
 const OPTIONS = {
@@ -123,6 +126,8 @@ const OPTIONS = {
   'base-url': { type: 'string' },
   'keep-request-values': { type: 'boolean' },
   draft: { type: 'boolean' },
+  delete: { type: 'boolean' },
+  slice: { type: 'string' },
 };
 
 /**
@@ -140,7 +145,7 @@ const OPTIONS = {
  */
 
 /** @type {Record<string, Command>} */
-export const COMMANDS = { ...projectCommands, ...integrationCommands, ...monitoringCommands, ...scenarioCommands, ...assistCommands, ...legacyCommands, ...deployedCommands, ...localRunCommands };
+export const COMMANDS = { ...projectCommands, ...integrationCommands, ...monitoringCommands, ...scenarioCommands, ...assistCommands, ...legacyCommands, ...deployedCommands, ...localRunCommands, ...storyCommands };
 
 function helpText() {
   const names = Object.keys(COMMANDS).sort();
@@ -199,6 +204,30 @@ function fillFromInput(flags, readStdin) {
   }
 }
 
+const TERMINAL_HINT = /A person must run, in their own terminal \(not through the agent\): autodev approvals review (apr-[0-9a-f]+)( --project \S+?)?(?=[."\s]|$)/g;
+
+/**
+ * Inside a session, a result that says "decide this in another terminal" says how to ask the person here instead.
+ * @template T
+ * @param {T} result
+ * @param {{ env: NodeJS.ProcessEnv, workspace: import('../core/workspace.js').Workspace | null, project: { projectId: string, manifest: Record<string, any> } | null }} given
+ * @returns {T}
+ */
+function withSessionHint(result, given) {
+  const { workspace, project } = given;
+  if (!given.env.AUTODEV_SESSION_ID || !workspace || !project) return result;
+  const text = JSON.stringify(result);
+  if (text === undefined || !text.includes('in their own terminal (not through the agent)')) return result;
+  return JSON.parse(text.replace(TERMINAL_HINT, (whole, id) => {
+    try {
+      if (!decidableInSession(project.manifest, getApproval(workspace, project.projectId, id).action)) return whole;
+    } catch {
+      return whole;
+    }
+    return `Show the user what they would be approving, then run this on its own; Copilot asks them for the decision: autodev approvals confirm ${id}`;
+  }));
+}
+
 /**
  * Run the CLI. Returns the exit code; never throws.
  * @param {string[]} argv arguments after the script name
@@ -212,6 +241,10 @@ export async function main(argv, io = {}) {
   let commandName = '';
   let projectId = null;
   let dryRun = false;
+  /** @type {import('../core/workspace.js').Workspace | null} */
+  let usedWorkspace = null;
+  /** @type {ReturnType<CommandContext['project']> | null} */
+  let scoped = null;
 
   try {
     /** @type {{ values: Record<string, any>, positionals: string[] }} */
@@ -258,8 +291,7 @@ export async function main(argv, io = {}) {
       }
     }
     const logger = createLogger({ bindings: { command: commandName } });
-    /** @type {ReturnType<CommandContext['project']> | null} */
-    let scoped = null;
+    usedWorkspace = workspace;
 
     /** @type {CommandContext} */
     const ctx = {
@@ -287,11 +319,11 @@ export async function main(argv, io = {}) {
     };
 
     const data = await command.run(ctx);
-    write(`${JSON.stringify(ok(data, { command: commandName, projectId, dryRun, durationMs: Date.now() - started }), null, 2)}\n`);
+    write(`${JSON.stringify(ok(withSessionHint(data, { env, workspace: usedWorkspace, project: scoped }), { command: commandName, projectId, dryRun, durationMs: Date.now() - started }), null, 2)}\n`);
     return 0;
   } catch (error) {
     const failure = toAutoDevError(error);
-    write(`${JSON.stringify(fail(failure, { command: commandName, projectId, dryRun, durationMs: Date.now() - started }), null, 2)}\n`);
+    write(`${JSON.stringify(withSessionHint(fail(failure, { command: commandName, projectId, dryRun, durationMs: Date.now() - started }), { env, workspace: usedWorkspace, project: scoped }), null, 2)}\n`);
     return exitCodeFor(failure.code);
   }
 }

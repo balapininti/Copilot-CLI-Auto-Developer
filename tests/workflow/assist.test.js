@@ -75,7 +75,6 @@ describe('next step', () => {
     assert.equal(wrongBranch.actor, 'auto-developer');
     assert.match(String(wrongBranch.command), /repo prepare/);
     assert.equal(nextStep(facts({ repos: [repoFacts({ currentBranch: 'main', dirty: true })] })).actor, 'user');
-    assert.equal(nextStep(facts({ storyGaps: ['the story has no acceptance criteria'] })).actor, 'user');
     // Every evaluation counts against the limit, including a plan that keeps being signed off with new findings.
     const treadmill = nextStep(facts({ plan: { exists: true, evaluated: true, stale: true, verdict: null, rounds: 6, maxRounds: 6, blocking: [], shouldFix: [] } }));
     assert.equal(treadmill.step, 'plan-disagreement');
@@ -149,9 +148,9 @@ describe('next step', () => {
 describe('checklist', () => {
   const full = (/** @type {Record<string, string>} */ areas) => Object.fromEntries(Object.keys(areas).map((name) => [name, { status: 'OK', looked: 'Read the diff and the surrounding code.' }]));
 
-  test('plans and code each have nine areas', () => {
+  test('a plan has nine areas and code has ten', () => {
     assert.equal(Object.keys(PLAN_AREAS).length, 9);
-    assert.equal(Object.keys(CODE_AREAS).length, 9);
+    assert.equal(Object.keys(CODE_AREAS).length, 10);
     assert.ok('blast-radius' in PLAN_AREAS && 'plan' in CODE_AREAS && 'scenarios' in CODE_AREAS);
   });
 
@@ -323,6 +322,9 @@ The rate is fixed. None open.
     await updateRun(ws.workspace, 'orders', S, (state) => {
       Object.assign(repoState(state, 'service-api'), { baseBranch: 'release/2.15', featureBranch: 'feature/S-01001-loyalty' });
     });
+    assert.equal((await run(['next', '--story', S])).envelope.data.next.step, 'clarify-story');
+    assert.equal((await run(['story', 'clarify', '--story', S, '--notes', 'none'])).envelope.error.code, 'INVALID_ARGUMENT', 'a reason has to say something');
+    assert.equal((await run(['story', 'clarify', '--story', S, '--notes', 'Read PricingService and the story; rate and rounding are both stated.'])).exitCode, 0);
     assert.equal((await run(['next', '--story', S])).envelope.data.next.step, 'write-plan');
     assert.equal((await run(['plan', 'check', '--story', S])).envelope.error.code, 'NOT_FOUND');
 

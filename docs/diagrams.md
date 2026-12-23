@@ -47,7 +47,7 @@ flowchart LR
     end
 
     dev -- "Start-AutoDev.ps1 -Project id" --> copilot
-    dev -- "approvals review<br/>(own terminal)" --> cli
+    dev -- "decides approvals<br/>(Copilot prompt)" --> cli
     sched -- "monitor run<br/>every N minutes" --> cli
     copilot -- "every action is one<br/>autodev command" --> cli
     cli --> projects
@@ -68,7 +68,7 @@ There is no server, no hosted component and no MCP. Copilot supplies the reasoni
 flowchart TB
     subgraph md["Markdown: what Copilot reads (.github)"]
         agents["Agents<br/>auto-developer, incident-investigator,<br/>project-onboarder, plan-reviewer,<br/>code-reviewer, test-validator, front-door"]
-        skills["23 skills<br/>one capability each, generic"]
+        skills["24 skills<br/>one capability each, generic"]
         hook["preToolUse hook<br/>denies tool calls that go around the gates"]
     end
 
@@ -207,14 +207,14 @@ sequenceDiagram
     Note over CLI: Gate "automated-review" recorded for tree T
     AD->>RV: Review this change
     RV->>CLI: context --task review, repo diff, code refs
-    RV->>CLI: review record with a nine-area checklist
+    RV->>CLI: review record with a ten-area checklist
     Note over CLI: Gate "independent-review" recorded for tree T
     AD->>CLI: repo commit
     Note over CLI: Refused unless the plan is ready and<br/>all three gates match the working tree
     AD->>CLI: pr create
     CLI-->>AD: APPROVAL_REQUIRED, approval id
     AD->>Dev: Please review approval apr-...
-    Dev->>CLI: approvals review apr-... (own terminal)
+    Dev->>CLI: decides apr-... at Copilot's prompt
     AD->>CLI: pr create --approval apr-...
     CLI->>BB: push branch, open pull request
     CLI-->>AD: Pull request URL
@@ -237,7 +237,7 @@ flowchart LR
     wt["Working tree"] -- "git write-tree<br/>on a temporary index" --> tid["Tree id T<br/>fingerprint of every file"]
     tid --> g1["tests = pass @ T"]
     tid --> g2["automated-review = pass @ T"]
-    tid --> g3["independent-review = pass @ T<br/>nine areas covered"]
+    tid --> g3["independent-review = pass @ T<br/>ten areas covered"]
     g0 --> commit{"repo commit:<br/>plan is still H and<br/>working tree is still T?"}
     g1 --> commit
     g2 --> commit
@@ -262,13 +262,13 @@ sequenceDiagram
     participant AG as Agent
     participant CLI as autodev CLI
     participant ST as Approval store
-    actor P as Person, own terminal
+    actor P as Person
 
     AG->>CLI: Write action (pr create, agility comment, learn apply ...)
     CLI->>ST: Save request with SHA-256 of the exact payload
     CLI-->>AG: APPROVAL_REQUIRED, approval id (exit 3)
     AG->>P: Shows the summary and the id
-    P->>CLI: approvals review apr-...
+    P->>CLI: decides apr-... (prompt or own terminal)
     Note over CLI,P: Needs an interactive terminal and no session variables.<br/>Shows the full content. The person types a one-time code<br/>that is never stored.
     CLI->>ST: approved or denied, by whom, when
     AG->>CLI: Same action with --approval apr-...
@@ -365,7 +365,7 @@ Any state can also move to `closed` with a reason (`autodev incident close`). St
 sequenceDiagram
     autonumber
     participant W as Monitoring worker
-    actor P as Person, own terminal
+    actor P as Person
     participant CLI as autodev CLI
     participant AG as Agility
     participant Q as Handoff queue
@@ -373,7 +373,7 @@ sequenceDiagram
 
     W->>CLI: Propose defect for incident INC-...
     CLI-->>P: Approval request (incident list / show)
-    P->>CLI: approvals review apr-...
+    P->>CLI: decides apr-... (prompt or own terminal)
     W->>CLI: Next pass
     Note over CLI: Records the intent first, then writes
     CLI->>AG: Create defect, with idempotency marker
@@ -405,7 +405,7 @@ flowchart TB
     checks -- no --> refused["Refused"]
     checks -- yes --> mode{"learning.persistence<br/>in project.yaml"}
     mode -- "explicit-approval-only" --> req["Approval request<br/>bound to the text's hash"]
-    req --> person{"Person reviews<br/>in their own terminal"}
+    req --> person{"Person reviews<br/>and decides"}
     person -- deny --> drop["Nothing is written"]
     person -- approve --> apply["autodev learn apply<br/>writes exactly the approved text"]
     mode -- "auto-save<br/>(default)" --> cap{"Fewer than 5<br/>saved today?"}
@@ -431,7 +431,7 @@ flowchart TB
     agent --> trial["autodev scenario run --file<br/>trial in Edge until it passes"]
     trial -- fails --> agent
     trial -- passes --> propose["autodev scenario propose<br/>approval bound to the exact document"]
-    propose --> person{"Person reviews<br/>in their own terminal"}
+    propose --> person{"Person reviews<br/>and decides"}
     person -- deny --> nothing["Nothing is written"]
     person -- approve --> apply["autodev scenario apply"]
     apply --> base[("projects/#lt;id#gt;/scenarios/#lt;name#gt;.json<br/>plus an integrity record")]

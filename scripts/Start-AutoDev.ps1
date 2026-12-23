@@ -45,6 +45,10 @@
     Model for this session, passed to Copilot CLI as --model. Default: whatever
     Copilot CLI is set to. Use the name Copilot CLI shows under /model.
 
+.PARAMETER AllowReadCommands
+    Let autodev commands that only read (next, context, plan show and similar)
+    run without a permission prompt. Everything else is still asked about.
+
 .PARAMETER InstallUserLevel
     Also copy the agents and skills into the user-level Copilot folders
     (autodev discovery install) before starting.
@@ -76,6 +80,8 @@ param(
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$')]
     [string]$Model = '',
 
+    [switch]$AllowReadCommands,
+
     [switch]$InstallUserLevel
 )
 
@@ -92,7 +98,13 @@ $global:LASTEXITCODE = 0
 # project is refused (PROJECT_SCOPE_VIOLATION). To work on another project,
 # exit Copilot CLI and run this launcher again.
 #
-# APPROVALS ARE DECIDED BY A PERSON, IN A DIFFERENT TERMINAL.
+# APPROVALS ARE DECIDED BY A PERSON.
+# Inside the session the agent runs "autodev approvals confirm <id>"; the
+# preToolUse hook answers it with a Copilot prompt that shows the content, and
+# the command works only after that prompt. That needs Copilot's permission
+# prompts, so never start a session with --allow-all-tools or --yolo.
+# Some approvals (a new project, a new skill, or every one where the project
+# sets policies.approvalPlace: separate-terminal) are decided elsewhere:
 # "autodev approvals review" refuses to run wherever AUTODEV_SESSION_ID or
 # AUTODEV_PROJECT is set, which is every process started from this launcher,
 # so the agent cannot approve its own requests. Open a separate terminal that
@@ -101,7 +113,7 @@ $global:LASTEXITCODE = 0
 # That is also why the finally block below restores the environment: after
 # Copilot CLI exits, this terminal is an ordinary terminal again.
 
-$managedVariables = @('AUTODEV_WORKSPACE', 'AUTODEV_HOME', 'AUTODEV_SESSION_ID', 'AUTODEV_PROJECT')
+$managedVariables = @('AUTODEV_WORKSPACE', 'AUTODEV_HOME', 'AUTODEV_SESSION_ID', 'AUTODEV_PROJECT', 'AUTODEV_ALLOW_READS')
 
 function Resolve-NativeCommand {
     # Full path of an executable on PATH, or $null. Prefers real Windows
@@ -334,6 +346,12 @@ try {
             Set-ProcessVariable -Name 'AUTODEV_PROJECT' -Value $Project
         }
 
+        $allowReads = $null
+        if ($AllowReadCommands) {
+            $allowReads = '1'
+        }
+        Set-ProcessVariable -Name 'AUTODEV_ALLOW_READS' -Value $allowReads
+
         Write-Host ''
         Write-Host ('AutoDev session ' + $sessionId)
         Write-Host ('  Workspace: ' + $Workspace)
@@ -344,8 +362,8 @@ try {
             Write-Host ('  Project:   ' + $Project)
         }
         Write-Host ('  Agent:     ' + $Agent)
-        Write-Host '  Approvals: decide them in a SEPARATE terminal that was not started by this launcher:'
-        Write-Host '             .\scripts\autodev.ps1 approvals review <approval-id> --project <id>'
+        Write-Host '  Approvals: Copilot asks you here and shows what you approve. The few that need a separate'
+        Write-Host '             terminal say so:  .\scripts\autodev.ps1 approvals review <approval-id> --project <id>'
         Write-Host ''
 
         # The working directory must be the repository: Copilot CLI discovers

@@ -9,6 +9,8 @@
  * nextStep() is pure. The command layer gathers the facts.
  */
 
+import { firstOpenSlice } from './slices.js';
+
 /**
  * @typedef {object} RepoFacts
  * @property {string} name
@@ -29,12 +31,23 @@
  * @property {boolean} storyRead
  * @property {string[]} storyGaps
  * @property {string[]} projectRepositories
+ * @property {boolean} [defect]
+ * @property {boolean} [notADefect] the user agreed that the reported behaviour is intended
+ * @property {boolean} [database] the project has a database that can be read
+ * @property {'none' | 'unseen' | 'settled'} [images] pictures in the ticket: not opened yet, or opened or left closed for a stated reason
+ * @property {string[]} [imagesNotSeen] pictures nobody has looked at, each with the reason
  * @property {boolean} planRequired
  * @property {{ exists: boolean, evaluated: boolean, stale: boolean, verdict: string | null, rounds: number, readyPasses?: number, passesRequired?: number, maxRounds?: number, confirmRequired?: boolean, confirmed?: boolean, blocking: string[], shouldFix: string[] }} plan
  * @property {RepoFacts[]} repos
+ * @property {string | null} [planHash]
+ * @property {boolean} [clarified] false: nothing recorded yet about what is unclear in the story
+ * @property {'needed' | 'recorded' | 'not-applicable'} [reproduction] whether a defect still has to be shown by a failing test
+ * @property {Array<{ number: number, repositories: string[], what: string, done: boolean }>} [slices]
+ * @property {{ planReviewer?: string | null, planConfirmer?: string | null, codeReviewer?: string | null }} [models]
+ * @property {(action: string) => boolean} [canAskHere] whether the user can decide this kind of approval in the running session
  * @property {boolean} [learningChecked] the learning check has been run for this story
  * @property {Array<{ id: string, action: string, summary: string }>} [pendingApprovals] requests waiting for a person
- * @property {Array<{ id: string, action: string, summary: string, status: string }>} [approvals] requests that are pending, or approved and not yet used
+ * @property {Array<{ id: string, action: string, summary: string, status: string, storyId?: string | null, planHash?: string | null }>} [approvals] requests that are pending, or approved and not yet used
  * @property {boolean} [legacyEnabled]
  *
  * @typedef {object} Step
@@ -46,10 +59,27 @@
  * @property {string} why
  * @property {string | null} repository
  * @property {string[]} [details]
+ * @property {string} [model] the model to start the reviewer with, when the project names one
+ * @property {boolean} [asksUser] running the command puts a decision in front of the user
  */
 
 const GATE_ORDER = ['tests', 'automated-review', 'independent-review'];
 const MAX_GATE_FAILURES = 4;
+
+/** @param {string | null | undefined} model */
+const withModel = (model) => (model ? { model } : {});
+
+/**
+ * How the user decides a pending approval: at a prompt here, or in their own terminal.
+ * @param {StoryFacts} facts
+ * @param {{ id: string, action: string }} approval
+ * @returns {{ actor: 'auto-developer' | 'user', command: string, asksUser: true, how: string }}
+ */
+function decide(facts, approval) {
+  return facts.canAskHere?.(approval.action)
+    ? { actor: 'auto-developer', command: `autodev approvals confirm ${approval.id}`, asksUser: true, how: 'Show the user what they would be approving, then run this command on its own: Copilot asks them for the decision. If they decline, do not run it again; ask what should change.' }
+    : { actor: 'user', command: `autodev approvals review ${approval.id}`, asksUser: true, how: 'The user decides it in their own terminal. Tell them, and stop until they have.' };
+}
 
 /**
  * @param {StoryFacts} facts
@@ -99,6 +129,7 @@ function gateStep(facts, repo, blockers) {
     step: 'independent-review', title: `Hand ${repo.name} to the code-reviewer agent`, actor: 'code-reviewer', skill: 'code-review', repository: repo.name,
     command: `autodev context --story ${story} --task review --repo ${repo.name}`,
     why: `Independent review gate: ${first.reason} The author cannot record this review.`,
+    ...withModel(facts.models?.codeReviewer),
   };
 }
 
@@ -111,8 +142,73 @@ export function nextStep(facts) {
   if (!facts.storyRead) {
     return { step: 'read-story', title: 'Read the story', actor: 'auto-developer', skill: 'agility', repository: null, command: `autodev agility story ${story}`, why: 'Nothing is recorded for this story yet. Everything else depends on its acceptance criteria and release branch.' };
   }
+  const waiting = (/** @type {string} */ action, /** @type {string | null} */ repoName) =>
+    // The newest: one the user declined stays pending, and the revised request comes after it.
+    [...(facts.approvals ?? [])].reverse().find((approval) => approval.action === action
+      && (approval.storyId ? approval.storyId === story : approval.summary.includes(story))
+      && (!approval.planHash || !facts.planHash || approval.planHash === facts.planHash)
+      && (!repoName || approval.summary.includes(repoName)));
+  // The newer of the two proposals counts: one the user turned down stays pending.
+  const newest = [...(facts.approvals ?? [])].reverse().find((approval) => approval.storyId === story && ['story.notADefect', 'story.acceptanceCriteria'].includes(approval.action));
+  if (facts.notADefect && newest?.action !== 'story.acceptanceCriteria') {
+    return {
+      step: 'not-a-defect', title: 'Report that this is the intended behaviour', actor: 'auto-developer', skill: 'agility', repository: null, command: null,
+      why: 'The user agreed that what the ticket reports is what should happen. No code is changed.',
+      details: [`Offer to put the reason on the ticket: autodev agility comment ${story}`, 'The ticket\'s status is the user\'s decision.', `If the user changes their mind, propose what should happen: autodev story criteria --story ${story} --file <criteria.json>`],
+    };
+  }
+  if (facts.images === 'unseen' && !facts.plan.exists) {
+    const asked = waiting('agility.viewImages', null);
+    if (asked && asked.status === 'pending') {
+      const { how, ...way } = decide(facts, asked);
+      return {
+        step: 'approve-ticket-images', title: 'Ask the user whether you may open the ticket\'s pictures', ...way, skill: 'agility', repository: null, why: how,
+        details: [`They say no, or describe the pictures instead: autodev agility images ${story} --reason "what they said"`],
+      };
+    }
+    return {
+      step: 'view-ticket-images', title: 'Look at the pictures in the ticket', actor: 'auto-developer', skill: 'agility', repository: null,
+      command: `autodev agility images ${story}${asked ? ` --approval ${asked.id}` : ''}`,
+      why: asked ? 'The user approved opening them. Run the command again to download them, then look at each one.' : 'The ticket has pictures, and what they show may be nowhere in its text. The user is asked first, because a picture can show personal data.',
+    };
+  }
+  const notDefect = newest?.action === 'story.notADefect' ? newest : null;
+  if (notDefect && !facts.plan.exists) {
+    if (notDefect.status === 'pending') {
+      const { how, ...way } = decide(facts, notDefect);
+      return {
+        step: 'approve-not-a-defect', title: 'Ask the user whether this is the intended behaviour', ...way, skill: 'agility', repository: null, why: `You proposed that this is not a defect. ${how}`,
+        details: [`They disagree: ask what should happen, and propose it: autodev story criteria --story ${story} --file <criteria.json>`],
+      };
+    }
+    return {
+      step: 'record-not-a-defect', title: 'Record that this is the intended behaviour', actor: 'auto-developer', skill: 'agility', repository: null,
+      command: `autodev story not-a-defect --story ${story} --file <reason.json> --approval ${notDefect.id}`, why: 'The user agreed. Run the command again with the same file to record it.',
+    };
+  }
   if (facts.storyGaps.some((gap) => /acceptance criteria/.test(gap))) {
-    return { step: 'complete-story', title: 'Ask the user for the acceptance criteria', actor: 'user', skill: 'agility', repository: null, command: `autodev agility story ${story}`, why: 'The story has no acceptance criteria, so there is nothing to plan or test against. A person adds them to the ticket; read the story again afterwards.' };
+    const asked = waiting('story.acceptanceCriteria', null);
+    if (asked && asked.status === 'pending') {
+      const { how, ...way } = decide(facts, asked);
+      return { step: 'approve-acceptance-criteria', title: 'Have the user approve the acceptance criteria', ...way, skill: 'agility', repository: null, why: `Acceptance criteria are proposed and wait for the user. ${how}` };
+    }
+    return {
+      step: 'draft-acceptance-criteria', title: 'Work out the acceptance criteria and have the user approve them', actor: 'auto-developer', skill: 'agility', repository: null,
+      command: `autodev story criteria --story ${story} --file <criteria.json>${asked ? ` --approval ${asked.id}` : ''}`,
+      why: asked ? 'The user approved these criteria. Run the command again with the same file to record them.' : 'The story has no acceptance criteria, so there is nothing to plan or test against. Work them out from the title, description, comments and the code as it is today; ask the user here about what the ticket leaves open; then propose them.',
+      details: asked ? [] : [
+        ...(facts.imagesNotSeen ?? []).map((item) => `Not seen: ${item}. If it may matter, ask the user to paste it here or describe it.`),
+        'To read the code: autodev repo refresh, then look at what does this today.',
+        ...(facts.database ? ['To see the records the ticket is about: autodev db2 describe, then autodev db2 query (skill db2). Compare one that is wrong with one that is right.'] : []),
+        'Ask the user only what the ticket and the code do not answer, a few questions at a time, each with the answer you would assume.',
+        'Say for each criterion where it comes from (ticket, comment, code, data, document, user, assumption). An assumption is shown to the user as one.',
+        ...(facts.defect ? [
+          'This is a defect: for each criterion that changes something, say what happens today and what should happen. The code, now or in the past, does not show what is right; it may have been wrong from the start.',
+          'Report anything else that looks wrong in "alsoSeen", and ask the user whether it belongs to this ticket.',
+          `The evidence says it works as intended: autodev story not-a-defect --story ${story} --file <reason.json>`,
+        ] : []),
+      ],
+    };
   }
   const prepared = facts.repos.filter((repo) => repo.prepared);
   if (prepared.length === 0) {
@@ -126,8 +222,14 @@ export function nextStep(facts) {
 
   const { plan } = facts;
   const planNote = facts.planRequired ? '' : ' (This project sets planReview to advisory: the step is expected but does not block a commit.)';
-  const waiting = (/** @type {string} */ action, /** @type {string | null} */ repoName) =>
-    (facts.approvals ?? []).find((approval) => approval.action === action && approval.summary.includes(story) && (!repoName || approval.summary.includes(repoName)));
+  if (!plan.exists && facts.clarified === false) {
+    return {
+      step: 'clarify-story', title: 'Settle what is unclear with the user before planning', actor: 'auto-developer', skill: 'agility', repository: null,
+      command: `autodev story clarify --story ${story} --answers <answers.json>`,
+      why: 'A question asked now costs a minute; found after the plan is evaluated or the code is written, it costs the work. Read the story against the code, and ask the user what could be understood in two ways.',
+      details: ['Ask in the session, a few questions at a time, each with the answer you would assume.', `Nothing unclear: autodev story clarify --story ${story} --notes "what you checked and why nothing is unclear"`],
+    };
+  }
   if (!plan.exists) {
     return {
       step: 'write-plan', title: 'Write the plan and submit it', actor: 'auto-developer', skill: 'plan-review', repository: null,
@@ -147,8 +249,8 @@ export function nextStep(facts) {
     // Every evaluation counts, so a plan that keeps collecting new findings stops here too.
     const asked = waiting('plan.extendRounds', null);
     return {
-      step: 'plan-disagreement', title: 'Take the plan to the user', actor: 'user', skill: 'plan-review', repository: null,
-      command: asked ? (asked.status === 'approved' ? `autodev plan extend --story ${story} --approval ${asked.id}` : `autodev approvals review ${asked.id}`) : `autodev plan extend --story ${story}`,
+      step: 'plan-disagreement', title: 'Take the plan to the user', actor: asked?.status === 'pending' ? decide(facts, asked).actor : 'user', skill: 'plan-review', repository: null, asksUser: true,
+      command: asked ? (asked.status === 'approved' ? `autodev plan extend --story ${story} --approval ${asked.id}` : decide(facts, asked).command) : `autodev plan extend --story ${story}`,
       why: `The plan is still not ready after ${plan.rounds} evaluations. A person decides: allow more rounds (autodev plan extend asks them), change the story, or stop.`,
       details: plan.blocking,
     };
@@ -158,6 +260,7 @@ export function nextStep(facts) {
       step: 'evaluate-plan', title: 'Hand the plan to the plan-reviewer agent', actor: 'plan-reviewer', skill: 'plan-review', repository: null,
       command: `autodev plan check --story ${story}`,
       why: `${plan.stale ? 'The plan changed after it was evaluated.' : 'The plan has not been evaluated.'} The author cannot evaluate its own plan.${planNote}`,
+      ...withModel(facts.models?.planReviewer),
     };
   }
   if (plan.verdict !== 'ready') {
@@ -173,16 +276,17 @@ export function nextStep(facts) {
       step: 'confirm-plan', title: 'Hand the plan to the plan-reviewer agent for a confirming evaluation', actor: 'plan-reviewer', skill: 'plan-review', repository: null,
       command: `autodev plan check --story ${story}`,
       why: `The plan has passed ${readyPasses} of ${passesRequired} evaluations. A second, fresh reading of the same plan regularly finds what the first missed, so start the plan-reviewer agent again; do not reuse the earlier answer.${planNote}`,
+      ...withModel(facts.models?.planConfirmer ?? facts.models?.planReviewer),
       details: plan.shouldFix.length > 0 ? ['Do not edit the plan for the P2 findings now: an edit starts the evaluations again. They are accepted or sent back when the plan is confirmed.'] : [],
     };
   }
   if (plan.confirmRequired && !plan.confirmed) {
     const asked = waiting('plan.confirm', null);
     if (asked && asked.status === 'pending') {
+      const { how, ...way } = decide(facts, asked);
       return {
-        step: 'wait-for-plan-confirmation', title: 'Wait for the user to confirm the plan', actor: 'user', skill: 'plan-review', repository: null,
-        command: `autodev approvals review ${asked.id}`,
-        why: 'The plan is evaluated as ready. The user confirms it in their own terminal, seeing the plan and the P2 findings they would be accepting. Tell them, and stop until they have.',
+        step: 'wait-for-plan-confirmation', title: 'Have the user confirm the plan', ...way, skill: 'plan-review', repository: null,
+        why: `The plan is evaluated as ready. The user confirms it, seeing the plan and the P2 findings they would be accepting. ${how}`,
         details: plan.shouldFix,
       };
     }
@@ -204,12 +308,36 @@ export function nextStep(facts) {
     if (repo.currentBranch !== repo.featureBranch) {
       return {
         step: 'wrong-branch', title: `Put ${repo.name} back on the story branch`, actor: repo.dirty ? 'user' : 'auto-developer', skill: 'bitbucket', repository: repo.name,
-        command: repo.dirty ? `autodev repo status --repo ${repo.name}` : `autodev repo prepare --story ${story} --repo ${repo.name}`,
+        command: repo.dirty ? `autodev repo status --story ${story} --repo ${repo.name}` : `autodev repo prepare --story ${story} --repo ${repo.name}`,
         why: repo.dirty
           ? `The clone is on "${repo.currentBranch}", not "${repo.featureBranch}", and has uncommitted changes. A person decides what happens to them; work is never moved between branches automatically.`
           : `The clone is on "${repo.currentBranch}", not "${repo.featureBranch}". Preparing it again switches back to the story branch and keeps what was recorded.`,
       };
     }
+  }
+  if (facts.reproduction === 'needed' && active.length > 0) {
+    return {
+      step: 'reproduce-defect', title: 'Show the defect with a failing test before fixing it', actor: 'auto-developer', skill: 'testing', repository: active.length === 1 ? active[0].name : null,
+      command: `autodev test reproduce --story ${story} --repo ${active.length === 1 ? active[0].name : '<the repository with the defect>'}`,
+      why: 'Write the test first and run it on the code as it is. A test that fails now and passes after the fix shows both that the cause was found and that it was fixed.',
+      details: ['Change only test files until this is recorded.', `No test can show it: the same command with --reason "what was tried and why". The reviewer and the pull request show the reason.`],
+    };
+  }
+  const slice = active.length > 0 ? firstOpenSlice(facts.slices ?? [], (name) => prepared.some((repo) => repo.name === name && (repo.released || repo.pr))) : null;
+  const unprepared = slice?.repositories.find((name) => !prepared.some((repo) => repo.name === name));
+  if (slice && unprepared) {
+    return {
+      step: 'prepare-repositories', title: `Prepare ${unprepared} for slice ${slice.number}`, actor: 'auto-developer', skill: 'bitbucket', repository: unprepared,
+      command: `autodev repo prepare --story ${story} --repo ${unprepared}`, why: `Slice ${slice.number} of the plan changes ${unprepared}, which has no story branch yet.`,
+    };
+  }
+  if (slice) {
+    return {
+      step: 'implement-slice', title: `Build slice ${slice.number}: ${slice.what}`.slice(0, 200), actor: 'auto-developer', skill: 'java-spring', repository: slice.repositories.length === 1 ? slice.repositories[0] : null,
+      command: `autodev plan slice-done --story ${story} --slice ${slice.number}`,
+      why: `The plan is built in slices, each working from end to end before the next is started. Write this one with its tests in ${slice.repositories.join(' and ')}, then run the command: it compiles and unit-tests them and records the slice.`,
+      details: [`What it needs: autodev context --story ${story} --task implement`, ...plan.shouldFix.map((finding) => `Accepted with the plan, keep in mind: ${finding}`)],
+    };
   }
   for (const repo of active) {
     if (repo.changedFiles === 0 && !repo.dirty) {
@@ -219,7 +347,7 @@ export function nextStep(facts) {
         why: 'The plan is ready and this repository has no changes yet.',
         details: [
           ...plan.shouldFix.map((finding) => `Accepted with the plan, keep in mind: ${finding}`),
-          `If the plan needs no change in ${repo.name} after all: autodev repo release --story ${story} --repo ${repo.name}`,
+          `If the plan needs no change in ${repo.name} after all: autodev repo release --story ${story} --repo ${repo.name} --reason "…"`,
         ],
       };
     }
@@ -235,10 +363,10 @@ export function nextStep(facts) {
   for (const repo of active) {
     const asked = waiting('bitbucket.createPullRequest', repo.name);
     if (asked && asked.status === 'pending') {
+      const { how, ...way } = decide(facts, asked);
       return {
-        step: 'wait-for-approval', title: `Wait for the user to approve the pull request for ${repo.name}`, actor: 'user', skill: 'bitbucket', repository: repo.name,
-        command: `autodev approvals review ${asked.id}`,
-        why: 'The pull request has been requested and waits for the user, who approves it in their own terminal. Tell them, and stop until they have. Do not request it again.',
+        step: 'wait-for-approval', title: `Have the user approve the pull request for ${repo.name}`, ...way, skill: 'bitbucket', repository: repo.name,
+        why: `The pull request has been requested and waits for the user. ${how} Do not request it again.`,
       };
     }
     return {
@@ -265,7 +393,7 @@ export function nextStep(facts) {
     why: 'Every repository this story changes has a pull request.',
     details: [
       'Report the pull request links, what was tested stage by stage, the review outcome, risks and anything left open.',
-      ...(facts.pendingApprovals ?? []).map((approval) => `Waiting for the user: ${approval.summary} (autodev approvals review ${approval.id})`),
+      ...(facts.pendingApprovals ?? []).map((approval) => `Waiting for the user: ${approval.summary} (${decide(facts, approval).command})`),
     ],
   };
 }

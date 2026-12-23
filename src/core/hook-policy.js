@@ -95,7 +95,7 @@ function isLoopbackUrl(raw) {
 const ANY_URL = /https?:\/\/[^\s'"]+/gi;
 
 const WRITE_VERB = /(>>?|\b(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|WriteAllText|writeFileSync|appendFileSync|unlinkSync|rmSync)\b|\bsed\s+-i|(^|[\s;&|(])(rm|del|erase|mv|move|cp|copy|tee|touch|truncate|ren|rmdir|rd|mkdir|md|echo|printf)\s)/i;
-const PROTECTED_MENTION = /approved\.md|project\.ya?ml|[\\/]knowledge[\\/]|[\\/]guidelines[\\/]|[\\/]scenarios[\\/]|[\\/]state[\\/](approvals|audit|learning|scenarios|sessions|handoff|runs|incidents|monitor|evidence)\b|[\\/]\.github[\\/](hooks|agents|skills|learnings)[\\/]/i;
+const PROTECTED_MENTION = /approved\.md|project\.ya?ml|[\\/]knowledge[\\/]|[\\/]guidelines[\\/]|[\\/]scenarios[\\/]|[\\/]state[\\/](approvals|approval-prompts|session-activity|usage|audit|learning|scenarios|sessions|handoff|runs|incidents|monitor|evidence)\b|[\\/]\.github[\\/](hooks|agents|skills|learnings)[\\/]/i;
 
 /**
  * @param {string} target absolute path
@@ -261,9 +261,73 @@ export function shellDenyReason(rawCommand) {
   return null;
 }
 
+const HOME_ENTRY = /^(\$env:AUTODEV_HOME|\$\{?AUTODEV_HOME\}?)[\\/]scripts[\\/]autodev\.mjs$/i;
+
 /**
- * @typedef {{ decision: 'allow' | 'deny', reason: string | null }} HookDecision
+ * The words of a command that is one plain call of this framework's own CLI and
+ * nothing else: no second command, pipe, redirection, expansion or line break.
+ * Null for anything that cannot be read with certainty.
+ * @param {string} raw
+ * @param {{ automationRoot: string }} roots
+ * @param {{ relativeTo?: string | null }} [options] also accept a path relative to this folder
+ * @returns {string[] | null}
  */
+export function ownCliWords(raw, roots, options = {}) {
+  const text = String(raw ?? '').trim().replace(/^&\s*/, '');
+  if (!text || text.length > 4000 || /[\r\n;|<>&`^]|\$\(/.test(text)) return null;
+  /** @type {string[]} */
+  const words = [];
+  let plain = true;
+  const rest = text.replace(/"([^"]*)"|'([^']*)'|([^\s"']+)/g, (_whole, double, single, bare) => {
+    // PowerShell runs what stands in ( ) and expands @, { } and more; a bare word is taken only when it is plain.
+    if (bare !== undefined && !/^[A-Za-z0-9._:/\\=-]+$/.test(bare) && !HOME_ENTRY.test(bare)) plain = false;
+    words.push(double ?? single ?? bare);
+    return '#';
+  });
+  // Quoted and bare parts that touch ("a"b) are one word to a shell and two here.
+  if (!plain || !/^#(\s+#)*$/.test(rest)) return null;
+  const [program, entry, ...args] = words;
+  if (!/^node(\.exe)?$/i.test(program ?? '') || !entry || args.some((word) => word.includes('$'))) return null;
+  if (!HOME_ENTRY.test(entry)) {
+    if (entry.includes('$') || (!path.isAbsolute(entry) && !options.relativeTo)) return null;
+    const target = canonicalPath(path.resolve(options.relativeTo ?? path.sep, entry));
+    if (fold(target) !== fold(canonicalPath(path.join(roots.automationRoot, 'scripts', 'autodev.mjs')))) return null;
+  }
+  return args;
+}
+
+/** Commands that only read, and so may skip Copilot's permission prompt when the user opted in. */
+const READ_COMMANDS = new Set([
+  'next', 'context', 'route', 'plan check', 'plan show', 'code refs', 'run show', 'repo status', 'repo diff', 'project list', 'project show',
+  'project repos', 'project schemas', 'project guidelines', 'session status', 'approvals list', 'approvals show', 'java detect',
+  'scenario list', 'scenario show', 'scenario affected', 'launch status', 'launch logs', 'legacy status', 'legacy list', 'skill list',
+  'docs list', 'learn list', 'incident list', 'incident show', 'handoff list', 'usage report', 'service hosts',
+]);
+
+/**
+ * @param {string} command
+ * @param {{ automationRoot: string }} roots
+ */
+export function isReadCommand(command, roots) {
+  const args = ownCliWords(command, roots);
+  if (!args || args.some((word) => /^--(from-file|from-stdin|workspace)\b/.test(word))) return false;
+  return READ_COMMANDS.has(args.slice(0, 2).join(' ')) || READ_COMMANDS.has(args[0] ?? '');
+}
+
+/**
+ * @typedef {{ decision: 'allow' | 'deny' | 'ask-user' | 'read-only', reason: string | null, approvalId?: string }} HookDecision
+ *   ask-user: the agent asks for the person's decision on an approval. read-only: an autodev command that changes nothing.
+ */
+
+/**
+ * True when "approvals … confirm" occurs only inside text handed to another autodev command, such as a commit message.
+ * @param {string} command
+ */
+function autodevOnlyTextMention(command) {
+  // A single quoted word is still an argument, not text.
+  const view = autodevOnlyView(command.replace(/(["'])([^\s"']*)\1/g, '$2'));
+  return view !== null && !/\bapprovals\b[^\n;&|]*\bconfirm\b/i.test(view);
+}
 
 /**
  * Decide on one tool call.
@@ -291,7 +355,16 @@ export function evaluateToolCall(input, roots) {
   const isShell = SHELL_TOOLS.has(toolName) || /bash|powershell|pwsh|shell|terminal/.test(toolName);
   if (isShell) {
     const command = [args?.command, args?.script, args?.cmd, args?.input, args?.text, args?.keys].filter((value) => typeof value === 'string').join('\n');
+    if (/autodev|confirmInSession/i.test(command) && /\bapprovals\b[^\n;&|]*\bconfirm\b|\bconfirmInSession\b/i.test(command.replace(/["'`^]/g, '')) && !autodevOnlyTextMention(command)) {
+      const words = /^(write|stop|read)_/.test(toolName) ? null : ownCliWords(command, roots, { relativeTo: cwd });
+      const [group, verb, id, option, project, ...more] = words ?? [];
+      if (group === 'approvals' && verb === 'confirm' && /^apr-[0-9a-f]{12}$/.test(id ?? '') && more.length === 0 && (option === undefined || (option === '--project' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(project ?? '')))) {
+        return { decision: 'ask-user', reason: null, approvalId: id };
+      }
+      return { decision: 'deny', reason: 'Run exactly this, on its own, with nothing before, after or around it, so that the user can be asked: node "$env:AUTODEV_HOME\\scripts\\autodev.mjs" approvals confirm <approval-id>' };
+    }
     const reason = shellDenyReason(command);
+    if (!reason && isReadCommand(command, roots)) return { decision: 'read-only', reason: null };
     return reason ? { decision: 'deny', reason } : { decision: 'allow', reason: null };
   }
 

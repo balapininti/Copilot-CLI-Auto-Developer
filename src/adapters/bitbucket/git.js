@@ -565,3 +565,46 @@ export async function recentCommits(repoPath, options = {}) {
       return { sha, date, author, subject };
     });
 }
+
+/**
+ * Give a story its own folder: a git worktree of the project's clone. The clone itself is not switched or changed.
+ * @param {{ mainPath: string, folder: string, name: string, baseBranch: string, storyId: string, title: string, pattern: string, protectedBranches: string[], branch?: string | null, dryRun?: boolean }} input
+ *   `branch`: the story's branch when it exists already and only its folder is missing
+ */
+export async function createWorktree(input) {
+  const baseSha = await verifyReleaseBranch(input.mainPath, input.baseBranch);
+  let branch = input.branch ?? null;
+  if (!branch) {
+    const baseName = featureBranchName(input.pattern, input.storyId, input.title);
+    branch = baseName;
+    for (let suffix = 2; await branchExists(input.mainPath, branch); suffix += 1) {
+      if (suffix > 50) throw new AutoDevError(ErrorCodes.CONFLICT, `Could not find a free branch name based on "${baseName}".`);
+      branch = `${baseName}-${suffix}`;
+    }
+  }
+  if (isProtectedBranch(branch, input.protectedBranches)) throw new AutoDevError(ErrorCodes.POLICY_PROHIBITED, `Feature branch name "${branch}" matches a protected branch pattern.`);
+  if (fs.existsSync(input.folder) && fs.readdirSync(input.folder).length > 0) {
+    throw new AutoDevError(ErrorCodes.CONFLICT, `The folder for this story's "${input.name}" already exists and is not empty. It was left untouched.`, { details: { folder: input.folder } });
+  }
+  if (input.dryRun) return { repository: input.name, branch, baseSha, created: false, dryRun: true };
+  fs.mkdirSync(path.dirname(input.folder), { recursive: true });
+  // Forgets worktrees whose folder is gone; a folder that exists is never affected.
+  await git(['worktree', 'prune'], input.mainPath, { what: 'git worktree prune' });
+  await git(input.branch ? ['worktree', 'add', input.folder, branch] : ['worktree', 'add', '--no-track', '-b', branch, input.folder, `origin/${input.baseBranch}`], input.mainPath, { timeoutMs: 10 * 60_000, what: `git worktree add (${input.name})` });
+  return { repository: input.name, branch, baseSha, created: !input.branch };
+}
+
+/**
+ * Remove a story's folder. Git refuses when it has uncommitted or untracked files, and it is never forced.
+ * @param {{ mainPath: string, folder: string, name: string, dryRun?: boolean }} input
+ */
+export async function removeWorktree(input) {
+  if (!fs.existsSync(input.folder)) return { removed: false, note: 'The folder is already gone.' };
+  const state = await inspectRepo(input.folder);
+  if (!state.isRepo || state.dirty) {
+    throw new AutoDevError(ErrorCodes.DIRTY_WORKTREE, `The story's folder for "${input.name}" has uncommitted changes. It was left untouched.`, { details: { folder: input.folder, changes: state.changes ?? [] } });
+  }
+  if (input.dryRun) return { removed: false, dryRun: true, folder: input.folder };
+  await git(['worktree', 'remove', input.folder], input.mainPath, { what: `git worktree remove (${input.name})` });
+  return { removed: true, folder: input.folder, branchKept: state.currentBranch };
+}

@@ -10,6 +10,8 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 
 import { Actions, decideApproval, getApproval, listApprovals } from '../../core/approvals.js';
+import { confirmInSession } from '../../core/session-approval.js';
+import { usageReport } from '../../core/session-activity.js';
 import { readAudit, verifyAudit } from '../../core/audit.js';
 import { AutoDevError, ErrorCodes } from '../../core/errors.js';
 import { runCommand } from '../../core/exec.js';
@@ -18,7 +20,7 @@ import {
 } from '../../core/project-context.js';
 import { safeId } from '../../core/state-store.js';
 import { AUTOMATION_ROOT } from '../../core/workspace.js';
-import { installUserLevel, uninstallUserLevel, verifyDiscovery } from '../../workflow/discovery.js';
+import { installUserLevel, listAgents, listSkills, uninstallUserLevel, verifyDiscovery } from '../../workflow/discovery.js';
 import { applyOnboarding, onboardProject, proposeOnboarding, QUESTIONS, readGuidelineDrafts } from '../../workflow/onboarding.js';
 import { scanSources } from '../../workflow/onboarding-scan.js';
 
@@ -300,6 +302,21 @@ export const projectCommands = {
       if (!ctx.args[0]) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'Usage: autodev approvals show <approval-id>');
       return publicView(getApproval(ctx.workspace, approvalProjectId(ctx), ctx.args[0]));
     },
+  },
+  'approvals confirm': {
+    summary: 'Inside a Copilot session: have Copilot ask the user to approve this request at a prompt. Run on its own.',
+    usage: 'approvals confirm <approval-id>',
+    run: async (ctx) => {
+      if (!ctx.args[0]) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'Usage: autodev approvals confirm <approval-id>');
+      const { projectId, manifest } = ctx.project();
+      if (ctx.dryRun) return { dryRun: true, approvalId: ctx.args[0] };
+      const approval = await confirmInSession(ctx.workspace, { approvalId: ctx.args[0], projectId, manifest, env: ctx.env, user: os.userInfo().username });
+      return { id: approval.id, status: approval.status, action: approval.action, summary: approval.summary, next: `Approved. Run the command that asked for it again, with --approval ${approval.id}.` };
+    },
+  },
+  'usage report': {
+    summary: 'Which skills and agents were actually started in sessions, how often, and which never were.',
+    run: (ctx) => usageReport(ctx.workspace, { skills: listSkills().map((skill) => skill.name), agents: listAgents().map((agent) => agent.id), projectId: ctx.flags.project ?? ctx.env.AUTODEV_PROJECT ?? null }),
   },
   'approvals review': {
     summary: 'INTERACTIVE, for a person: read an approval request and approve or deny it.',

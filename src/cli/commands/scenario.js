@@ -14,8 +14,9 @@ import { SERVICES } from '../../core/auth.js';
 import { AutoDevError, ErrorCodes } from '../../core/errors.js';
 import { hostOf } from '../../core/http.js';
 import { envValue } from '../../core/manifest.js';
-import { atomicWriteJson, resolveInside, safeId } from '../../core/state-store.js';
+import { atomicWriteJson, safeId } from '../../core/state-store.js';
 import { stateDirFor } from '../../core/workspace.js';
+import { repoPathFor } from '../../workflow/repo-path.js';
 import { loadRun } from '../../workflow/run-store.js';
 import {
   affectedScenarios, applyScenario, assertAppHost, evaluateExpectations, importHar, listScenarios, loadApprovedScenario,
@@ -233,9 +234,10 @@ export const scenarioCommands = {
       const repo = project.manifest.repositories.find((/** @type {any} */ candidate) => candidate.name === repoName);
       if (!repo) throw new AutoDevError(ErrorCodes.PROJECT_SCOPE_VIOLATION, `Repository "${repoName}" is not mapped to project "${project.projectId}".`);
       const storyId = safeId(String(ctx.need('story')).toUpperCase(), 'story id');
-      const base = loadRun(ctx.workspace, project.projectId, storyId).repos[repo.name]?.baseBranch;
+      const run = loadRun(ctx.workspace, project.projectId, storyId);
+      const base = run.repos[repo.name]?.baseBranch;
       if (!base) throw new AutoDevError(ErrorCodes.GATE_FAILED, 'No release branch recorded for this repository and story. Run: autodev repo prepare');
-      const diff = await git.diffAgainstBase(resolveInside(project.dir, repo.localPath), base);
+      const diff = await git.diffAgainstBase(repoPathFor(project.dir, repo, run), base);
       return affectedScenarios(ctx.workspace, project.projectId, { repo: repo.name, changedPaths: diff.files.map((/** @type {any} */ file) => file.path) });
     },
   },

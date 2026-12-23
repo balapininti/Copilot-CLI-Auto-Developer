@@ -83,12 +83,14 @@ export const SERVICES = {
  * @property {number} [timeoutMs]
  * @property {number} [retries]
  * @property {boolean} [retryNonIdempotent]
+ * @property {boolean} [binary] return the body as bytes
+ * @property {number} [maxBytes] with binary: refuse a larger body
  *
  * @typedef {object} Transport
  * @property {'token' | 'browser'} mode
  * @property {string} service
  * @property {string} baseUrl
- * @property {(request: TransportRequest) => Promise<{ status: number, body: any, text: string }>} request
+ * @property {(request: TransportRequest) => Promise<{ status: number, body: any, text: string, bytes?: Buffer }>} request
  * @property {() => Promise<void>} close
  */
 
@@ -139,6 +141,8 @@ export async function createTransport(service, manifest, options = {}) {
           timeoutMs: request.timeoutMs,
           retries: request.retries,
           retryNonIdempotent: request.retryNonIdempotent,
+          binary: request.binary,
+          maxBytes: request.maxBytes,
           rateLimiter: options.rateLimiter,
           fetchImpl: options.fetchImpl,
           logger,
@@ -238,6 +242,7 @@ async function createBrowserTransport(service, spec, manifest, baseUrl, allowedH
         headers: request.headers,
         body: request.body,
         timeoutMs: request.timeoutMs,
+        binary: request.binary,
       });
       if (response.status >= 300 && response.status < 400) {
         throw new AutoDevError(ErrorCodes.AUTH_REQUIRED, `The ${spec.label} browser session has expired. Sign in again.`, { details: { service } });
@@ -251,7 +256,10 @@ async function createBrowserTransport(service, spec, manifest, baseUrl, allowedH
           retryable: response.status >= 500,
         });
       }
-      return { status: response.status, body: response.body, text: response.text };
+      if (request.binary && request.maxBytes && (response.bytes?.length ?? 0) > request.maxBytes) {
+        throw new AutoDevError(ErrorCodes.UPSTREAM_ERROR, `${spec.label} sent more than ${request.maxBytes} bytes.`, { details: { service } });
+      }
+      return { status: response.status, body: response.body, text: response.text, ...(response.bytes ? { bytes: response.bytes } : {}) };
     },
     close: () => session.close(),
   };

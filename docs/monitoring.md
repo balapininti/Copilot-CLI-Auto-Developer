@@ -86,7 +86,7 @@ The worker never classifies anything as verified. Recent commits and deployment 
 ```powershell
 node scripts\autodev.mjs incident list --project <id>
 node scripts\autodev.mjs incident show INC-… --project <id>      # includes the proposed defect
-node scripts\autodev.mjs approvals review apr-… --project <id>   # in your own terminal
+node scripts\autodev.mjs approvals review apr-… --project <id>   # in your own terminal; in a session Copilot asks you
 ```
 
 The next pass creates the defect exactly once (the write is recorded before it is attempted and looked up by marker afterwards) and queues the handoff. If Agility is unreachable at that moment, the approval is not lost: later passes retry the same approved draft until it lands.

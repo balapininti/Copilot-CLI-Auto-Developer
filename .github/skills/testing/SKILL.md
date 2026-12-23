@@ -13,10 +13,19 @@ Run `autodev <command>` as `node "$env:AUTODEV_HOME\scripts\autodev.mjs" <comman
 |---|---|
 | Run all configured stages and record the gate | `autodev test run --story <S-…> --repo <name>` |
 | Run chosen stages while diagnosing | `autodev test run --story <S-…> --repo <name> --stage compile --stage unit` |
+| Show a defect with a failing test, before the fix | `autodev test reproduce --story <D-…> --repo <name> [--stage unit]` |
 | What is recorded and still valid | `autodev run show --story <S-…>` |
 | Testing standards for the project | `autodev project guidelines --task test` |
 
 Stages, in order: `compile`, `static`, `unit`, `integration`, `contract`, `regression`, `e2e`. Commands come from `repositories[].tests` in `project.yaml`; where none is given, `compile` and `unit` fall back to the detected build tool (Maven or Gradle wrapper when present).
+
+## A defect: the failing test comes first
+
+Write a test for the behaviour the ticket describes, change nothing else, and run `autodev test reproduce`. It is recorded only if the test ran and failed. Read the output: it must fail because of the defect, not because of a typo or a missing bean. Then fix the code. If no test can show it (it needs a real environment, or timing you cannot control), give `--reason "what was tried and why"`; the reviewer and the pull request show it.
+
+## Formatting
+
+Where the project sets `repositories[].format`, `test run` formats the code first, so the tests and reviews see what will be committed. If `formatted.alsoChanged` lists files the story had not touched, tell the user.
 
 ## Reading the result
 

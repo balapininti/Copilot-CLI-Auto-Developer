@@ -15,7 +15,7 @@ plan-reviewer    evaluates it; records verdict and findings P0 to P4   plan revi
    signed off   ->  evaluated once more, by a new run of the reviewer, on the same text
                     (a new P0 or P1 sends it back; any edit to the plan starts the count again)
    two sign-offs in a row  ->  plan confirm: you see the plan, the P2 findings and what could not be verified,
-                               and confirm in your own terminal (an approval of exactly that plan text)
+                               and confirm at Copilot's prompt (an approval of exactly that plan text)
    six evaluations used, whatever their verdicts  ->  you decide; plan extend asks you for more
 auto-developer   implements, tests, reviews, commits                   repo commit is refused unless the plan is ready
 ```
@@ -131,7 +131,7 @@ The reviewer receives these with the plan (`autodev context --task plan-review`)
 
 ## The checklist
 
-A reviewer signs off by recording, for each of the nine areas, a status (`ok`, `findings`, `not-applicable`) and what it looked at. The code review has its own nine areas (`correctness`, `security`, `standards`, `regression`, `performance`, `data`, `tests`, `plan`, `scenarios`). This does not make a review good; it stops a review from being silent about a whole class of problem, which is the usual way a less thorough reviewer fails.
+A reviewer signs off by recording, for each of the nine areas, a status (`ok`, `findings`, `not-applicable`) and what it looked at. The code review has its own ten areas (`correctness`, `security`, `standards`, `regression`, `performance`, `data`, `tests`, `simplicity`, `plan`, `scenarios`). This does not make a review good; it stops a review from being silent about a whole class of problem, which is the usual way a less thorough reviewer fails.
 
 ## Seeing it
 

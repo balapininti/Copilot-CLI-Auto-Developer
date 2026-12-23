@@ -19,13 +19,18 @@ import { createTransport, SERVICES } from '../../core/auth.js';
 import { AutoDevError, ErrorCodes } from '../../core/errors.js';
 import { hostOf } from '../../core/http.js';
 import { envValue, isMissing } from '../../core/manifest.js';
-import { redactString } from '../../core/redact.js';
+import { hideIdentifiers, isLabel, labelsKey, valueOfLabel } from '../../core/identifiers.js';
+import { redactString, registerSecret } from '../../core/redact.js';
+import { runCommand } from '../../core/exec.js';
 import { getSecret } from '../../core/secrets.js';
 import { sha256 } from '../../core/hash.js';
 import { atomicWriteJson, resolveInside, safeId } from '../../core/state-store.js';
 import { stateDirFor } from '../../core/workspace.js';
 import { checkPlan, confirmPlan, extendPlan, planReviewRequired, planSettings, reviewPlan, showPlan, submitPlan } from '../../workflow/plan.js';
 import { CODE_AREAS, normalizeChecklist } from '../../workflow/checklist.js';
+import { agreedNotADefect, effectiveCriteria } from '../../workflow/criteria.js';
+import { fetchImages, imagesNotSeen, leaveClosed, removeImages, removeOldImages } from '../../workflow/ticket-images.js';
+import { repoPathFor, worktreePath } from '../../workflow/repo-path.js';
 import { createPullRequest } from '../../workflow/pull-request.js';
 import { addHistory, checkGates, loadRun, recordGate, repoState, updateRun } from '../../workflow/run-store.js';
 
@@ -68,7 +73,8 @@ export function repoOf(ctx) {
       details: { repositories: project.manifest.repositories.map((/** @type {any} */ candidate) => candidate.name) },
     });
   }
-  return { ...project, repo, repoPath: resolveInside(project.dir, repo.localPath) };
+  const run = ctx.flags.story ? loadRun(ctx.workspace, project.projectId, storyOf(ctx)) : null;
+  return { ...project, repo, repoPath: repoPathFor(project.dir, repo, run) };
 }
 
 /**
@@ -110,6 +116,38 @@ function assertStoryInProject(manifest, story) {
     );
   }
   return 'team matches project';
+}
+
+/**
+ * Turn labels such as SSN-1 into the numbers they stand for, read from the ticket now and kept in memory only.
+ * @param {import('../main.js').CommandContext} ctx
+ * @param {string[]} params
+ * @returns {Promise<{ params: string[], identifiers: Map<string, string> }>}
+ */
+export async function resolveLabels(ctx, params) {
+  if (!params.some(isLabel)) return { params, identifiers: new Map() };
+  const storyId = storyOf(ctx);
+  return withTransport(ctx, 'agility', async (transport, { projectId, manifest }) => {
+    const story = await agility.readStory(transport, manifest, storyId, { withSources: true });
+    assertStoryInProject(manifest, story);
+    if (loadRun(ctx.workspace, projectId, storyId).story?.labelsKey !== labelsKey(story)) {
+      throw new AutoDevError(ErrorCodes.CONFLICT, `${storyId} was not read yet, or its text has changed since, so a label may now stand for another number. Read it again: autodev agility story ${storyId}`);
+    }
+    const identifiers = /** @type {Map<string, string>} */ (story.identifiers);
+    for (const [label, digits] of identifiers) {
+      registerSecret(digits, label);
+      registerSecret(valueOfLabel(`${label}:dashed`, identifiers), label);
+    }
+    return {
+      identifiers,
+      params: params.map((param) => {
+        if (!isLabel(param)) return param;
+        const value = valueOfLabel(param, identifiers);
+        if (!value) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `${storyId} has no ${param}. Its labels: ${[...identifiers.keys()].join(', ') || 'none'}.`);
+        return value;
+      }),
+    };
+  });
 }
 
 /** @type {Record<string, import('../main.js').Command>} */
@@ -172,23 +210,51 @@ export const integrationCommands = {
         if (!ctx.args[0]) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'Usage: autodev agility story <S-01234>');
         const story = await agility.readStory(transport, manifest, ctx.args[0]);
         const projectCheck = assertStoryInProject(manifest, story);
-        await updateRun(ctx.workspace, projectId, story.id, (run) => {
+        const criteria = effectiveCriteria(loadRun(ctx.workspace, projectId, story.id), story);
+        removeOldImages(ctx.workspace, projectId);
+        const recorded = await updateRun(ctx.workspace, projectId, story.id, (run) => {
           // Kept so that later steps (planning, plan checks, context bundles) work from the ticket without reading it again.
           run.story = {
             id: story.id, oid: story.oid, title: story.title, url: story.url, status: story.status ?? null,
             releaseBranch: story.releaseBranch, releaseBranchSource: story.releaseBranchSource, dependencies: story.dependencies, fetchedAt: story.fetchedAt,
-            acceptanceCriteria: story.acceptanceCriteria ? String(story.acceptanceCriteria).slice(0, 12_000) : null,
+            acceptanceCriteria: criteria.acceptanceCriteria ? String(criteria.acceptanceCriteria).slice(0, 12_000) : null,
+            acceptanceCriteriaSource: criteria.source,
             description: story.description ? String(story.description).slice(0, 12_000) : null,
+            images: story.images, imagesKey: story.imagesKey, labelsKey: labelsKey(story),
           };
           addHistory(run, 'story-read', { via: story.fetchedVia });
+          return run;
         });
         /** @type {string[]} */
         const gaps = [];
         if (!story.releaseBranch) gaps.push(`Release branch: ${story.releaseBranchSource}. Ask the user which release branch to use.`);
-        if (!story.acceptanceCriteria) gaps.push(`Acceptance criteria: ${story.acceptanceCriteriaSource === 'not configured' ? 'the field is not configured in project.yaml' : 'empty on the story'}.`);
+        if (agreedNotADefect(recorded)) gaps.push('The user agreed earlier that this is the intended behaviour. No code is changed for it unless they say otherwise.');
+        else if (!criteria.acceptanceCriteria) gaps.push(`Acceptance criteria: ${story.acceptanceCriteriaSource === 'not configured' ? 'the field is not configured in project.yaml, and the description has no section for them' : 'empty on the story'}. Work them out from the ticket and the code and have the user approve them: autodev story criteria (skill agility).`);
+        if (criteria.note) gaps.push(criteria.note);
+        const unseen = imagesNotSeen(recorded);
+        if (unseen.length > 0) gaps.push(`Pictures in the ticket that have not been looked at: ${unseen.join('; ')}. [image-1] in the text marks where one stands. Open them with: autodev agility images ${story.id}`);
+        if (story.maskedNumbers.length > 0) gaps.push(`Social Security numbers are shown as labels (${story.maskedNumbers.map((label) => `[${label}]`).join(', ')}). To look one up: autodev db2 query --story ${story.id} --sql "… = ?" --param ${story.maskedNumbers[0]}`);
+        if (story.acceptanceCriteriaSource === 'section of the description') gaps.push('Acceptance criteria: taken from a section of the description, up to the next heading. Compare them with the description; if criteria are missing or these are not criteria, ask the user to correct the ticket.');
         if (projectCheck.startsWith('not checked')) gaps.push(`Project membership ${projectCheck}, so it could not be confirmed that this ticket belongs to the session's project.`);
-        return { ...story, projectCheck, gaps };
+        return { ...story, acceptanceCriteria: criteria.acceptanceCriteria, ...(criteria.source === 'approved' ? { acceptanceCriteriaSource: 'worked out here and approved by the user; the ticket has none' } : {}), projectCheck, gaps };
       }),
+  },
+  'agility images': {
+    summary: 'Download the pictures in a ticket so that they can be looked at, once the user allows it (viewTicketImages policy). Or record why they are left closed, or delete the copies.',
+    usage: 'agility images <D-01234> [--approval <id>] | --reason "why they are not opened" | --delete',
+    run: async (ctx) => {
+      const { projectId, manifest } = ctx.project();
+      if (!ctx.args[0]) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'Usage: autodev agility images <D-01234>');
+      const storyId = agility.parseWorkitemId(ctx.args[0]).id;
+      const given = { projectId, storyId, dryRun: ctx.dryRun };
+      if (ctx.flags.delete) return removeImages(ctx.workspace, given);
+      if (ctx.flags.reason) return leaveClosed(ctx.workspace, { ...given, reason: String(ctx.flags.reason) });
+      return withTransport(ctx, 'agility', async (transport) => {
+        const story = await agility.readStory(transport, manifest, storyId, { withSources: true });
+        assertStoryInProject(manifest, story);
+        return fetchImages(ctx.workspace, { ...given, story, transport, policy: manifest.policies.viewTicketImages, approvalId: ctx.flags.approval });
+      });
+    },
   },
   'agility comment': {
     summary: 'Add a comment to a story or defect (follows the updateTicket policy).',
@@ -266,7 +332,8 @@ export const integrationCommands = {
     summary: 'Clone or reuse the repository, verify the story release branch and create the story feature branch.',
     usage: 'repo prepare --story <S-01234> --repo <name> [--release-branch <branch named by the user>]',
     run: async (ctx) => {
-      const { projectId, manifest, repo, repoPath } = repoOf(ctx);
+      const { projectId, manifest, dir, repo } = repoOf(ctx);
+      const repoPath = resolveInside(dir, repo.localPath); // the project's clone; a story's own folder is handled below
       const storyId = storyOf(ctx);
       const run = loadRun(ctx.workspace, projectId, storyId);
       if (!run.story) {
@@ -290,10 +357,15 @@ export const integrationCommands = {
       const baseSha = await git.verifyReleaseBranch(repoPath, base.branch);
 
       const existing = run.repos[repo.name];
+      // A story started in the shared clone stays there; the setting applies to stories started after it.
+      if (existing?.worktree || existing?.ownFolder || (manifest.branching.worktrees && !existing?.featureBranch)) {
+        return prepareWorktree(ctx, { projectId, manifest, dir, repo, storyId, run, clone, base, baseSha });
+      }
       const state = await git.inspectRepo(repoPath);
       if (existing?.featureBranch && existing.baseBranch === base.branch && state.currentBranch === existing.featureBranch) {
         // The clone was fetched above. A story that is picked up again may find the release branch has moved on.
         const behind = await git.behindBase(repoPath, base.branch);
+        await takeBack(ctx, projectId, storyId, repo.name);
         return {
           repository: repo.name, clone, baseBranch: base, baseSha, featureBranch: existing.featureBranch, created: false, releaseBranchMovedBy: behind,
           note: behind ? `Already on the story branch. The release branch has ${behind} commit(s) this branch does not have: tell the user, and check that the plan still holds against them before going on.` : 'Already on the story branch, which has everything on the release branch.',
@@ -308,7 +380,10 @@ export const integrationCommands = {
         // The story was worked on before and the clone has since moved elsewhere: go back, and keep what is recorded.
         if (await git.switchToExistingBranch({ repoPath, name: repo.name, branch: existing.featureBranch })) {
           const behind = await git.behindBase(repoPath, base.branch);
-          await updateRun(ctx.workspace, projectId, storyId, (current) => addHistory(current, 'branch-resumed', { repo: repo.name, branch: existing.featureBranch }));
+          await updateRun(ctx.workspace, projectId, storyId, (current) => {
+            repoState(current, repo.name).released = false;
+            addHistory(current, 'branch-resumed', { repo: repo.name, branch: existing.featureBranch });
+          });
           return {
             repository: repo.name, clone, baseBranch: base, baseSha, featureBranch: existing.featureBranch, created: false, resumed: true, releaseBranchMovedBy: behind,
             note: `Back on the story branch, with its commits and recorded checks.${behind ? ` The release branch has ${behind} commit(s) this branch does not have: tell the user, and check that the plan still holds.` : ''}`,
@@ -424,17 +499,18 @@ export const integrationCommands = {
   },
   'db2 query': {
     summary: 'Run one guarded, parameterised SELECT against the project\'s schemas, with row and time limits.',
-    usage: 'db2 query --sql "SELECT ... WHERE ID = ?" --param 42 [--max-rows 50]',
+    usage: 'db2 query --sql "SELECT ... WHERE ID = ?" --param 42 [--max-rows 50] [--story <D-01234>, when a --param is a label such as SSN-1]',
     run: async (ctx) => {
       const { projectId, manifest } = ctx.project();
       const sql = ctx.need('sql');
+      const { params, identifiers } = await resolveLabels(ctx, ctx.flags.param ?? []);
       const result = await db2.runSelect(
         manifest,
-        { sql, params: ctx.flags.param ?? [], maxRows: ctx.flags['max-rows'] ? Number(ctx.flags['max-rows']) : undefined },
+        { sql, params, maxRows: ctx.flags['max-rows'] ? Number(ctx.flags['max-rows']) : undefined },
         { env: ctx.env },
       );
-      await appendAudit(ctx.workspace, projectId, { action: 'db2.select', outcome: 'success', details: { schemas: result.schemas, rowCount: result.rowCount } });
-      return result;
+      await appendAudit(ctx.workspace, projectId, { action: 'db2.select', outcome: 'success', details: { schemas: result.schemas, rowCount: result.rowCount, ...(ctx.flags.story ? { storyId: storyOf(ctx) } : {}) } });
+      return { ...result, rows: hideIdentifiers(result.rows, identifiers) };
     },
   },
 
@@ -444,6 +520,7 @@ export const integrationCommands = {
     run: async (ctx) => {
       const { projectId, manifest, repo, repoPath } = repoOf(ctx);
       const storyId = storyOf(ctx);
+      const formatted = await formatCode(repo, repoPath);
       const treeBefore = await git.worktreeTreeId(repoPath);
       const result = await runStages({
         repoPath, repo, stages: ctx.flags.stage, required: manifest.tests.required, timeoutMinutes: manifest.tests.timeoutMinutes,
@@ -460,7 +537,7 @@ export const integrationCommands = {
         summary: { stages: result.results.map((stage) => ({ stage: stage.stage, status: stage.status, junit: stage.junit ?? null })), evidenceFile },
       });
       await appendAudit(ctx.workspace, projectId, { action: 'gate.tests', outcome: result.passed ? 'success' : 'failure', details: { storyId, repository: repo.name, treeId, blockers: result.blockers } });
-      return { ...result, treeId, evidenceFile };
+      return { ...result, ...(formatted ? { formatted } : {}), treeId, evidenceFile };
     },
   },
 
@@ -475,7 +552,7 @@ export const integrationCommands = {
       } catch (error) {
         throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `Could not read the plan file: ${/** @type {Error} */ (error).message.split('\n')[0]}`);
       }
-      return submitPlan(ctx.workspace, { projectId, storyId: storyOf(ctx), text, dryRun: ctx.dryRun, settings: planSettings(manifest) });
+      return submitPlan(ctx.workspace, { projectId, storyId: storyOf(ctx), text, dryRun: ctx.dryRun, settings: planSettings(manifest), repositories: manifest.repositories.map((/** @type {any} */ repo) => repo.name) });
     },
   },
   'plan show': {
@@ -620,7 +697,7 @@ export const integrationCommands = {
       const readiness = {};
       for (const name of Object.keys(run.repos)) {
         const repo = manifest.repositories.find((/** @type {any} */ candidate) => candidate.name === name);
-        const repoPath = repo ? resolveInside(dir, repo.localPath) : null;
+        const repoPath = repo ? repoPathFor(dir, repo, run) : null;
         if (!repoPath || !fs.existsSync(repoPath)) continue;
         readiness[name] = checkGates(run, name, await git.worktreeTreeId(repoPath));
       }
@@ -721,4 +798,77 @@ function otherStoryOn(workspace, projectId, storyId, repoName, currentBranch) {
     }
   }
   return null;
+}
+
+/**
+ * Prepare a repository for a story in a folder of the story's own.
+ * @param {import('../main.js').CommandContext} ctx
+ * @param {{ projectId: string, manifest: Record<string, any>, dir: string, repo: Record<string, any>, storyId: string, run: Record<string, any>, clone: Record<string, any>, base: { branch: string, source: string }, baseSha: string }} given
+ */
+async function prepareWorktree(ctx, given) {
+  const { projectId, manifest, dir, repo, storyId, run, base } = given;
+  const existing = run.repos[repo.name];
+  const relative = existing?.worktree ?? worktreePath(repo, storyId);
+  const folder = resolveInside(dir, relative);
+  const result = { repository: repo.name, clone: given.clone, baseBranch: base, baseSha: given.baseSha, folder };
+  if (existing?.featureBranch && existing.baseBranch !== base.branch) {
+    throw new AutoDevError(ErrorCodes.CONFLICT, `"${repo.name}" was prepared for ${storyId} from "${existing.baseBranch}", and the story now names "${base.branch}". A person decides what happens to the work done so far.`, { details: { folder } });
+  }
+  const live = existing?.featureBranch ? await git.inspectRepo(folder) : { isRepo: false };
+  if (live.isRepo) {
+    if (live.currentBranch !== existing.featureBranch && !ctx.dryRun && !(await git.switchToExistingBranch({ repoPath: folder, name: repo.name, branch: existing.featureBranch }))) {
+      throw new AutoDevError(ErrorCodes.CONFLICT, `The story branch "${existing.featureBranch}" no longer exists in "${repo.name}". A person decides what happens to the story's folder.`, { details: { folder } });
+    }
+    await takeBack(ctx, projectId, storyId, repo.name);
+    const behind = await git.behindBase(folder, base.branch);
+    return { ...result, featureBranch: existing.featureBranch, created: false, releaseBranchMovedBy: behind, note: behind ? `The release branch has ${behind} commit(s) this branch does not have: tell the user, and check that the plan still holds against them before going on.` : 'The story\'s folder is ready, with everything on the release branch.' };
+  }
+  const made = await git.createWorktree({
+    mainPath: resolveInside(dir, repo.localPath), folder, name: repo.name, baseBranch: base.branch, storyId, title: run.story.title ?? '',
+    pattern: manifest.branching.featurePattern, protectedBranches: manifest.branching.protected, branch: existing?.featureBranch ?? null, dryRun: ctx.dryRun,
+  });
+  if (!ctx.dryRun) {
+    await updateRun(ctx.workspace, projectId, storyId, (current) => {
+      const state = repoState(current, repo.name);
+      state.worktree = relative;
+      state.featureBranch = made.branch;
+      state.released = false;
+      if (made.created) Object.assign(state, { baseBranch: base.branch, baseBranchSource: base.source, gates: {} });
+      addHistory(current, made.created ? 'branch-created' : 'branch-resumed', { repo: repo.name, branch: made.branch, folder: relative });
+    });
+    await appendAudit(ctx.workspace, projectId, { action: 'repo.branch.created', outcome: 'success', details: { storyId, repository: repo.name, branch: made.branch, base: base.branch, folder: relative } });
+  }
+  return { ...result, featureBranch: made.branch, created: made.created, dryRun: ctx.dryRun, note: `Work in this folder for ${storyId}: ${folder}. The project's clone is left as it was.` };
+}
+
+/**
+ * Run the repository's configured formatter, so that the tests and the reviews see formatted code.
+ * @param {Record<string, any>} repo
+ * @param {string} repoPath
+ */
+async function formatCode(repo, repoPath) {
+  if (!repo.format?.length) return null;
+  const files = async () => new Set(((await git.inspectRepo(repoPath)).changes ?? []).map((line) => line.slice(3)));
+  const before = await files();
+  for (const [command, ...args] of repo.format) {
+    const result = await runCommand(command, args, { cwd: repoPath, timeoutMs: 10 * 60_000, maxOutputBytes: 1024 * 1024 });
+    if (result.exitCode !== 0) {
+      throw new AutoDevError(ErrorCodes.GATE_FAILED, `The formatter failed for "${repo.name}": ${[command, ...args].join(' ')}. No tests were run.`, { details: { outputTail: redactString(`${result.stdout}\n${result.stderr}`.trim().slice(-2000), { pii: true }) } });
+    }
+  }
+  const alsoChanged = [...await files()].filter((file) => !before.has(file));
+  return { commands: repo.format.length, alsoChanged: alsoChanged.slice(0, 50), ...(alsoChanged.length > 0 ? { note: 'The formatter also changed files this story had not touched. Tell the user: they would be in the pull request. The formatter should be set to format only changed files.' } : {}) };
+}
+
+/**
+ * A repository that was released from the story counts again once it is prepared again.
+ * @param {import('../main.js').CommandContext} ctx
+ * @param {string} projectId @param {string} storyId @param {string} name
+ */
+async function takeBack(ctx, projectId, storyId, name) {
+  if (ctx.dryRun || !loadRun(ctx.workspace, projectId, storyId).repos[name]?.released) return;
+  await updateRun(ctx.workspace, projectId, storyId, (current) => {
+    repoState(current, name).released = false;
+    addHistory(current, 'repo-taken-back', { repo: name });
+  });
 }

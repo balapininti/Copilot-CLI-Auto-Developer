@@ -58,6 +58,14 @@ node scripts\autodev.mjs db2 describe --schema APP --table DISCOUNT
 node scripts\autodev.mjs db2 query    --sql "SELECT D.RATE FROM APP.DISCOUNT D WHERE D.CUSTOMER_ID = ?" --param 42 --max-rows 20
 ```
 
+A ticket's Social Security numbers are shown to the agent as labels. A query takes the label and the ticket, and the number is read from Agility at that moment:
+
+```powershell
+node scripts\autodev.mjs db2 query --story D-01234 --sql "SELECT T.STATUS FROM APP.CUSTOMER T WHERE T.TAX_KEY = ?" --param SSN-1
+```
+
+Use `SSN-1:dashed` where the column holds the dashes. In the rows, the number is replaced by its label again.
+
 ## What the guard accepts and rejects
 
 Accepted: one `SELECT`, or `WITH … SELECT`, with explicit `JOIN`s, subqueries, and tables written as `SCHEMA.TABLE` where the schema is mapped to the project.

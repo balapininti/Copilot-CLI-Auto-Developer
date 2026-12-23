@@ -28,7 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { Actions, consumeApproval, getApproval, requestApproval } from '../core/approvals.js';
+import { Actions, consumeApproval, getApproval, requestApproval, approveHint } from '../core/approvals.js';
 import { appendAudit } from '../core/audit.js';
 import { AutoDevError, ErrorCodes } from '../core/errors.js';
 import { sha256 } from '../core/hash.js';
@@ -415,7 +415,7 @@ export async function proposeSkillLearning(workspace, input) {
   return {
     approvalId: approval.id, status: approval.status, scope, targetPath: target.display, createsFile: current === null,
     diff: addition.split('\n').map((line) => `+ ${line}`).join('\n'), evidence, source,
-    next: `A person reviews it in their own terminal: autodev approvals review ${approval.id} --project ${input.projectId}. Then: autodev learn apply --approval ${approval.id}`,
+    next: `${approveHint(approval)}. Then: autodev learn apply --approval ${approval.id}`,
   };
 }
 

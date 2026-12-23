@@ -32,6 +32,7 @@ export const CODE_AREAS = Object.freeze({
   performance: 'Queries in loops, missing limits, unbounded collections, blocking calls',
   data: 'Schema or migration changes, destructive statements, unvalidated writes',
   tests: 'Tests exercise the change and its failure cases, and would fail without it',
+  simplicity: 'Repeated code, needless abstraction or configuration, a helper that already exists, code nothing uses',
   plan: 'The change does what the evaluated plan says, including its edge cases and tests',
   scenarios: 'Affected end-to-end scenarios were run; any scenario update is justified by the story',
 });

@@ -7,6 +7,24 @@
         "bash": "node scripts/hooks/pre-tool-use.mjs",
         "powershell": "node scripts/hooks/pre-tool-use.mjs",
         "cwd": ".",
+        "timeoutSec": 30
+      }
+    ],
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "node scripts/hooks/session-start.mjs",
+        "powershell": "node scripts/hooks/session-start.mjs",
+        "cwd": ".",
+        "timeoutSec": 15
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "node scripts/hooks/agent-stop.mjs",
+        "powershell": "node scripts/hooks/agent-stop.mjs",
+        "cwd": ".",
         "timeoutSec": 15
       }
     ]

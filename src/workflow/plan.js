@@ -33,6 +33,7 @@ import { sha256 } from '../core/hash.js';
 import { containsSecret, redactString } from '../core/redact.js';
 import { assertFindingsHaveAreas, normalizeChecklist, PLAN_AREAS } from './checklist.js';
 import { addHistory, loadRun, updateRun } from './run-store.js';
+import { planSlices } from './slices.js';
 
 export const PRIORITIES = Object.freeze(['P0', 'P1', 'P2', 'P3', 'P4']);
 export const BLOCKING_PRIORITIES = Object.freeze(['P0', 'P1']);
@@ -79,7 +80,7 @@ export function missingSections(text) {
 /**
  * Record the plan for a story. Replaces any earlier plan and its evaluation.
  * @param {import('../core/workspace.js').Workspace} workspace
- * @param {{ projectId: string, storyId: string, text: string, dryRun?: boolean, settings?: { passes?: number, maxRounds?: number, confirm?: boolean } }} input
+ * @param {{ repositories?: string[], projectId: string, storyId: string, text: string, dryRun?: boolean, settings?: { passes?: number, maxRounds?: number, confirm?: boolean } }} input
  */
 export async function submitPlan(workspace, input) {
   const text = String(input.text ?? '').replace(/\r\n/g, '\n').trim();
@@ -97,6 +98,9 @@ export async function submitPlan(workspace, input) {
   if (containsSecret(text) || redactString(text, { pii: true }) !== text) {
     throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'The plan appears to contain a secret or personal data. Describe the data; do not include it.');
   }
+  // A slice that cannot be read, or names an unknown repository, is refused now and not when it is due.
+  const unknown = planSlices(text).flatMap((slice) => slice.repositories).filter((name) => input.repositories && !input.repositories.includes(name));
+  if (unknown.length > 0) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `The slices name repositories this project does not have: ${[...new Set(unknown)].join(', ')}. It has: ${input.repositories?.join(', ')}.`);
   const hash = sha256(text);
   if (input.dryRun) return { dryRun: true, storyId: input.storyId, planHash: hash, sections: PLAN_SECTIONS };
 

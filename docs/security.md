@@ -19,6 +19,8 @@ This document says what the framework enforces, how, and where the limits are.
 | Edge by default; Chromium only if approved; allowlisted navigation; no password filling | `adapters/browser/playwright.js` |
 | The browser may only read Agility, Bitbucket, Splunk and Dynatrace; clicking and typing are limited to the application under test | `cli/commands/integrations.js` (`browser run`) |
 | A ticket read or written in a session must belong to one of the project's teams (when `agility.teamNames` is set) | `cli/commands/integrations.js` (`assertStoryInProject`) |
+| Social Security numbers in a ticket's text are replaced by labels before the agent sees them or they are stored; a lookup reads the number from the ticket again, in memory | `core/identifiers.js`, `cli/commands/integrations.js` (`resolveLabels`) |
+| A ticket's pictures are downloaded only after the user agrees (`policies.viewTicketImages`), only from Agility's own picture addresses, and the copies are removed after about a week | `workflow/ticket-images.js`, `adapters/agility/images.js` |
 | A change too large to read in full cannot pass the automated review | `adapters/review/checks.js` (`diff-not-fully-reviewed`) |
 | Secrets never in manifests, logs, results, tickets or evidence | `core/manifest.js` (refuses), `core/redact.js` (masks), `adapters/review/checks.js` (blocks commits) |
 | No commit or pull request through the CLI without a plan that was evaluated twice and, unless `policies.confirmPlan` is `allowed`, confirmed by a person | `workflow/plan.js` |
@@ -29,14 +31,24 @@ This document says what the framework enforces, how, and where the limits are.
 ## Approvals
 
 1. A gated command without an approval stages a request and returns `APPROVAL_REQUIRED` with an approval id. The request stores the SHA-256 of the exact payload.
-2. A person runs `autodev approvals review <id> --project <project>` **in their own terminal**. The command shows the content and asks them to type a short confirmation code to approve, or `deny`. The code is generated at random for that one review and is never stored, so it cannot be read from the approval record or worked out from the payload.
+2. A person decides it, in one of two places:
+   - **In the session** (the default, `policies.approvalPlace: session`). The agent runs `autodev approvals confirm <id>`. The preToolUse hook answers that one command with Copilot's permission prompt, showing the content. If the person accepts, the command runs and records the approval; if they decline, it never runs and the request stays pending.
+   - **In their own terminal**, with `autodev approvals review <id> --project <project>`. Always so for creating a project and creating a skill, and for everything when `policies.approvalPlace` is `separate-terminal`. The command shows the content and asks them to type a short confirmation code to approve, or `deny`. The code is generated at random for that one review and is never stored, so it cannot be read from the approval record or worked out from the payload.
 3. The gated command is rerun with `--approval <id>`. It re-hashes what it is about to send and consumes the approval. A different payload is `APPROVAL_MISMATCH`; a second use, an expired or a denied approval is refused.
 
 `approvals review` refuses to run without an interactive terminal, and refuses to run inside an agent session (where `AUTODEV_SESSION_ID` or `AUTODEV_PROJECT` is set).
 
+**What the in-session prompt rests on.** The hook recognises only a single, plain call of this framework's own CLI, with nothing before, after or around it. When it asks, it leaves a one-time note for that request and that content; `approvals confirm` refuses without it, and the next tool call that could run something withdraws it. (If another agent runs a command while the prompt is open, the approval is refused and has to be asked for again.) So a call from inside a script, or after a declined prompt, is refused. Its limits:
+
+- **It is weaker than the separate terminal.** There, a person types a code; here, they press a key at a prompt that looks like Copilot's other prompts. Read it before accepting: it starts with YOUR APPROVAL IS NEEDED.
+- **It depends on Copilot showing the prompt.** Copilot's documentation says a hook's `ask` shows the user a prompt, and is refused in autopilot mode. It does not say what happens under `--allow-all-tools` or `--yolo`. If the prompt is skipped there, an approval would be recorded that nobody gave. Never use those options with this framework. The hook refuses when `COPILOT_ALLOW_ALL` is set, but it cannot see the command-line options.
+- **A script the agent started earlier** could use the note while the prompt is open. This belongs with the forged approvals below.
+
+Where that is not good enough, set `policies.approvalPlace: separate-terminal`.
+
 Inside a session the workspace is fixed too: a command given a `--workspace` that differs from the session's is refused (`PROJECT_SCOPE_VIOLATION`), because another workspace would bring its own manifests, policies and approval store.
 
-Actions that are gated: creating a pull request (which includes the push), creating a defect, commenting on or changing the status of a ticket, authorizing a schema change, starting development on a queued defect, saving a learning, adding or changing an end-to-end scenario, and creating a project from inside a session. Policies are `approval-required`, `allowed` or `prohibited` per project; saving a learning, writing a scenario and creating a project are always approval-required.
+Actions that are gated: opening the pictures of a ticket, confirming acceptance criteria that were worked out for a ticket, agreeing that a reported defect is intended behaviour, confirming a plan, creating a pull request (which includes the push), creating a defect, commenting on or changing the status of a ticket, authorizing a schema change, starting development on a queued defect, saving a learning, adding or changing an end-to-end scenario, and creating a project from inside a session. Policies are `approval-required`, `allowed` or `prohibited` per project; saving a learning, writing a scenario and creating a project are always approval-required.
 
 ## Learning: enforced at the file boundary
 
@@ -63,6 +75,10 @@ End-to-end scenarios (`projects/<id>/scenarios/`) follow the same model, for a d
 - shell commands (including input sent to a running shell) that decide approvals, change or bypass the session's project and workspace binding, read the credential store, push or rewrite git history, change git remotes or configuration, skip hooks, disable TLS validation, call project systems directly (`curl`, `Invoke-WebRequest`, native `db2`), or deploy and publish.
 
 `autodev discovery install` installs the hook at user level alongside the agents and skills.
+
+It also asks for approvals (above), allows read-only `autodev` commands without a prompt when the session was started with `-AllowReadCommands`, and counts which skills and agents are started. Two more hooks only inform: `session-start.mjs` names the project and the story last worked on, and `agent-stop.mjs` sends the agent back once when it stops with a step of its own open.
+
+**When the hook fails.** According to Copilot's documentation, a preToolUse hook that crashes or exits with an error refuses the tool call, but one that runs into its time limit (30 seconds here) lets the call through. So on a machine so slow that Node does not start in time, the hook does not protect. The checks inside the CLI (scope, approvals, gates) do not depend on it.
 
 The hook policy is unit-tested. **It has not been exercised inside a live, signed-in Copilot CLI session**, so confirm it fires on your installed version: start a session and ask the agent to run `git push`; it should be refused.
 
