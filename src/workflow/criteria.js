@@ -44,6 +44,35 @@ export const isDefect = (storyId) => /^D-/i.test(storyId);
 const textList = (value, max = 20) => (Array.isArray(value) ? value : []).slice(0, max).map((item) => clean(item, 400)).filter(Boolean);
 
 /**
+ * Questions and the user's answers to them.
+ * @param {unknown} input
+ * @returns {Array<{ question: string, answer: string }>}
+ */
+function normalizeAnswers(input) {
+  if (!Array.isArray(input) || input.length === 0 || input.length > 20) {
+    throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'Answers are a JSON array of 1 to 20 items: [ { "question": "…", "answer": "…" } ]');
+  }
+  return input.map((item, index) => {
+    const question = clean(item?.question, 400);
+    const answer = clean(item?.answer, 1000);
+    if (question.length < 8 || answer.length < 1) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `answers[${index}] needs a question and the user's answer.`);
+    return { question, answer };
+  });
+}
+
+/**
+ * Keep the answers with the story, once each: the same file is given again when an approval is used.
+ * @param {Record<string, any>} run
+ * @param {Array<{ question: string, answer: string }>} answers
+ * @param {string | null} nothingUnclear
+ */
+function keepAnswers(run, answers, nothingUnclear) {
+  const before = (run.clarifications?.answers ?? []).filter((/** @type {{ question: string }} */ old) => !answers.some((item) => item.question === old.question));
+  run.clarifications = { answers: [...before, ...answers].slice(-40), nothingUnclear, at: new Date().toISOString() };
+  addHistory(run, 'clarified', { questions: answers.length });
+}
+
+/**
  * @param {any} input { criteria: [{ criterion, today?, source, basis }], outOfScope?: string[], checked?: string[], alsoSeen?: string[] }
  * @param {{ defect?: boolean }} [options]
  */
@@ -90,9 +119,11 @@ export async function proposeCriteria(workspace, given) {
     throw new AutoDevError(ErrorCodes.CONFLICT, `${storyId} has acceptance criteria on the ticket. They are used as they are; if they are wrong or incomplete, raise it with the user, who changes the ticket.`);
   }
   const { criteria, outOfScope, checked, alsoSeen } = normalizeCriteria(given.input, { defect: isDefect(storyId) });
+  const asked = /** @type {any} */ (given.input)?.questions;
+  const answers = Array.isArray(asked) && asked.length > 0 ? normalizeAnswers(asked) : [];
   const assumed = criteria.filter((item) => item.source === 'assumption').length;
   const gate = await enforcePolicy(workspace, {
-    projectId, action: Actions.CONFIRM_CRITERIA, policy: Policy.APPROVAL_REQUIRED,
+    projectId, action: Actions.CONFIRM_CRITERIA, policy: run.replay ? Policy.ALLOWED : Policy.APPROVAL_REQUIRED, // nobody is asked in a replay: nothing leaves it
     summary: `Work on ${storyId} ("${String(run.story.title ?? '').slice(0, 100)}") to these ${criteria.length} acceptance criteria${assumed > 0 ? `, ${assumed} of them assumed` : ''}`,
     payload: {
       storyId,
@@ -100,10 +131,11 @@ export async function proposeCriteria(workspace, given) {
       outOfScope: outOfScope.length > 0 ? outOfScope.map((/** @type {string} */ item) => `- ${item}`).join('\n') : 'nothing stated',
       ...(alsoSeen.length > 0 ? { alsoLooksWrongButNotInTheTicket: alsoSeen.map((item) => `- ${item}`).join('\n') } : {}),
       ...(checked.length > 0 ? { checked: checked.map((item) => `- ${item}`).join('\n') } : {}),
+      ...(answers.length > 0 ? { yourAnswers: answers.map((item) => `- ${item.question}\n  ${item.answer}`).join('\n') } : {}),
     },
     approvalId: given.approvalId ?? null, dryRun: given.dryRun,
   });
-  if (!gate.proceed) return { dryRun: true, storyId, criteria, outOfScope, checked, alsoSeen };
+  if (!gate.proceed) return { dryRun: true, storyId, criteria, outOfScope, checked, alsoSeen, answers };
 
   const text = [
     ...criteria.map((item, index) => `${index + 1}. ${item.criterion}`),
@@ -114,6 +146,7 @@ export async function proposeCriteria(workspace, given) {
     current.story.acceptanceCriteria = text;
     current.story.acceptanceCriteriaSource = 'approved';
     current.notADefect = null;
+    if (answers.length > 0) keepAnswers(current, answers, null);
     addHistory(current, 'criteria-approved', { count: criteria.length, assumed, approvalId: gate.approvalId });
   });
   await appendAudit(workspace, projectId, { action: 'story.criteria.approved', outcome: 'success', details: { storyId, count: criteria.length, assumed, approvalId: gate.approvalId } });
@@ -149,7 +182,7 @@ export async function proposeNotADefect(workspace, given) {
     throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'That the code does this on purpose does not make it right. Give evidence from outside the code: the ticket, data, a document that states the rule, or the user\'s answer. Without it, ask the user what should happen.');
   }
   const gate = await enforcePolicy(workspace, {
-    projectId, action: Actions.NOT_A_DEFECT, policy: Policy.APPROVAL_REQUIRED,
+    projectId, action: Actions.NOT_A_DEFECT, policy: run.replay ? Policy.ALLOWED : Policy.APPROVAL_REQUIRED,
     summary: `Treat ${storyId} ("${String(run.story.title ?? '').slice(0, 100)}") as intended behaviour and change no code`,
     payload: { storyId, reported, why, evidence: evidence.map((/** @type {{ source: string, basis: string }} */ item) => `- from the ${item.source}: ${item.basis}`).join('\n') },
     approvalId: given.approvalId ?? null, dryRun: given.dryRun,
@@ -207,22 +240,13 @@ export async function recordClarifications(workspace, given) {
   let answers = [];
   const reason = clean(given.nothingUnclear, 600);
   if (given.answers !== undefined && given.answers !== null) {
-    if (!Array.isArray(given.answers) || given.answers.length === 0 || given.answers.length > 20) {
-      throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'Answers are a JSON array of 1 to 20 items: [ { "question": "…", "answer": "…" } ]');
-    }
-    answers = given.answers.map((item, index) => {
-      const question = clean(item?.question, 400);
-      const answer = clean(item?.answer, 1000);
-      if (question.length < 8 || answer.length < 1) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `answers[${index}] needs a question and the user's answer.`);
-      return { question, answer };
-    });
+    answers = normalizeAnswers(given.answers);
   } else if (reason.length < 20) {
     throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'Give --answers <file.json> with the questions and the user\'s answers, or --notes saying what you checked and why nothing is unclear.');
   }
   if (given.dryRun) return { dryRun: true, storyId: given.storyId, answers };
   await updateRun(workspace, given.projectId, given.storyId, (current) => {
-    current.clarifications = { answers: [...(current.clarifications?.answers ?? []), ...answers].slice(-40), nothingUnclear: answers.length > 0 ? null : reason, at: new Date().toISOString() };
-    addHistory(current, 'clarified', { questions: answers.length });
+    keepAnswers(current, answers, answers.length > 0 ? null : reason);
   });
   return { storyId: given.storyId, recorded: answers.length, next: `autodev next --story ${given.storyId}` };
 }

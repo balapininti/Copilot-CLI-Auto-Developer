@@ -95,7 +95,7 @@ function isLoopbackUrl(raw) {
 const ANY_URL = /https?:\/\/[^\s'"]+/gi;
 
 const WRITE_VERB = /(>>?|\b(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|WriteAllText|writeFileSync|appendFileSync|unlinkSync|rmSync)\b|\bsed\s+-i|(^|[\s;&|(])(rm|del|erase|mv|move|cp|copy|tee|touch|truncate|ren|rmdir|rd|mkdir|md|echo|printf)\s)/i;
-const PROTECTED_MENTION = /approved\.md|project\.ya?ml|[\\/]knowledge[\\/]|[\\/]guidelines[\\/]|[\\/]scenarios[\\/]|[\\/]state[\\/](approvals|approval-prompts|session-activity|usage|audit|learning|scenarios|sessions|handoff|runs|incidents|monitor|evidence)\b|[\\/]\.github[\\/](hooks|agents|skills|learnings)[\\/]/i;
+const PROTECTED_MENTION = /approved\.md|project\.ya?ml|[\\/]knowledge[\\/]|[\\/]guidelines[\\/]|[\\/]scenarios[\\/]|[\\/]state[\\/](approvals|approval-prompts|session-activity|usage|audit|learning|scenarios|sessions|handoff|runs|replays|incidents|monitor|evidence)\b|[\\/]\.github[\\/](hooks|agents|skills|learnings)[\\/]/i;
 
 /**
  * @param {string} target absolute path
@@ -296,12 +296,12 @@ export function ownCliWords(raw, roots, options = {}) {
   return args;
 }
 
-/** Commands that only read, and so may skip Copilot's permission prompt when the user opted in. */
+/** Commands that only read, and so skip Copilot's permission prompt unless the user wants to be asked for these too. */
 const READ_COMMANDS = new Set([
   'next', 'context', 'route', 'plan check', 'plan show', 'code refs', 'run show', 'repo status', 'repo diff', 'project list', 'project show',
   'project repos', 'project schemas', 'project guidelines', 'session status', 'approvals list', 'approvals show', 'java detect',
   'scenario list', 'scenario show', 'scenario affected', 'launch status', 'launch logs', 'legacy status', 'legacy list', 'skill list',
-  'docs list', 'learn list', 'incident list', 'incident show', 'handoff list', 'usage report', 'service hosts',
+  'docs list', 'learn list', 'learn review', 'legacy related', 'project resolve', 'autonomy report', 'replay report', 'incident list', 'incident show', 'handoff list', 'usage report', 'service hosts',
 ]);
 
 /**
@@ -341,7 +341,7 @@ export function evaluateToolCall(input, roots) {
   }
   const payload = /** @type {Record<string, any>} */ (input);
   const toolName = String(payload.toolName ?? payload.tool_name ?? payload.tool ?? '').toLowerCase();
-  let args = payload.toolArgs ?? payload.tool_input ?? payload.arguments ?? payload.args ?? {};
+  let args = payload.toolArgs ?? payload.tool_input ?? payload.toolInput ?? payload.arguments ?? payload.args ?? {};
   if (typeof args === 'string') {
     try {
       args = JSON.parse(args);

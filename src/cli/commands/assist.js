@@ -19,7 +19,7 @@ import { checkPlan, planReviewRequired, planSettings, readyPassesOf } from '../.
 import { checkPlanFacts, referencesAcrossRepos } from '../../workflow/plan-check.js';
 import { repoPathFor } from '../../workflow/repo-path.js';
 import { sliceProgress } from '../../workflow/slices.js';
-import { recordActivity } from '../../core/session-activity.js';
+import { recordActivity, recordStep } from '../../core/session-activity.js';
 import { decidableInSession } from '../../core/session-approval.js';
 import { routeRequest } from '../../workflow/route.js';
 import { checkGates, loadRun } from '../../workflow/run-store.js';
@@ -34,6 +34,7 @@ import { storyOf } from './integrations.js';
 function clonesOf(project, only = null, run = null) {
   return project.manifest.repositories
     .filter((/** @type {any} */ repo) => !only || repo.name === only)
+    .filter((/** @type {any} */ repo) => !run?.replay || run.repos[repo.name]) // the project's own clones hold what a replay must not see
     .map((/** @type {any} */ repo) => ({ name: repo.name, path: repoPathFor(project.dir, repo, run) }))
     .filter((/** @type {{ name: string, path: string }} */ repo) => fs.existsSync(repo.path));
 }
@@ -140,7 +141,7 @@ export async function gatherFacts(ctx) {
         readyPasses: plan ? readyPassesOf(plan) : 0,
         passesRequired: planSettings(manifest).passes,
         maxRounds: planSettings(manifest).maxRounds,
-        confirmRequired: planReviewRequired(manifest) && planSettings(manifest).confirm,
+        confirmRequired: planReviewRequired(manifest) && planSettings(manifest).confirm && !run.replay,
         confirmed: Boolean(plan?.confirmed && plan.confirmed.hash === plan.hash),
         blocking: titles(['P0', 'P1']),
         shouldFix: titles(['P2']),
@@ -153,7 +154,8 @@ export async function gatherFacts(ctx) {
       canAskHere: (action) => Boolean(ctx.env.AUTODEV_SESSION_ID) && decidableInSession(manifest, action),
       learningChecked: Boolean(run.learningCheck),
       legacyEnabled: Boolean(manifest.legacy?.enabled),
-      approvals: listApprovals(ctx.workspace, projectId).filter((approval) => approval.status === 'pending' || approval.status === 'approved').map((approval) => ({ id: approval.id, action: approval.action, summary: approval.summary, status: approval.status, storyId: /** @type {any} */ (approval.preview)?.storyId ?? null, planHash: /** @type {any} */ (approval.preview)?.planHash ?? null })),
+      replay: run.replay ? { of: run.replay.of, compared: Boolean(run.replay.comparedAt) } : null,
+      approvals: listApprovals(ctx.workspace, projectId).filter((approval) => approval.status === 'pending' || approval.status === 'approved').map((approval) => ({ id: approval.id, action: approval.action, summary: approval.summary, status: approval.status, storyId: /** @type {any} */ (approval.preview)?.storyId ?? null, planHash: /** @type {any} */ (approval.preview)?.planHash ?? null, repositories: /** @type {any} */ (approval.preview)?.repositories ?? null })),
       planHash: run.plan?.hash ?? null,
       pendingApprovals: listApprovals(ctx.workspace, projectId, { status: 'pending' }).map((approval) => ({ id: approval.id, action: approval.action, summary: approval.summary })),
     },
@@ -183,8 +185,9 @@ export const assistCommands = {
       if (!ctx.dryRun) {
         try {
           recordActivity(ctx.workspace, ctx.env.AUTODEV_SESSION_ID, { projectId: project.projectId, storyId: facts.storyId, step: next.step, repository: next.repository, title: next.title, actor: next.actor, asksUser: Boolean(next.asksUser) });
+          recordStep(ctx.workspace, { projectId: project.projectId, storyId: facts.storyId, step: next.step, repository: next.repository, actor: next.actor }, ctx.env.AUTODEV_SESSION_ID);
         } catch {
-          // Only the reminders of the session hooks depend on this.
+          // Only the reminders of the session hooks and the autonomy report depend on this.
         }
       }
       return { storyId: facts.storyId, next, progress: progress(facts), waitingForYou: facts.pendingApprovals ?? [] };

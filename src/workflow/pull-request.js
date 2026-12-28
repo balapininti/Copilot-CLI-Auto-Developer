@@ -68,16 +68,24 @@ export function buildDescription(run, repoName, diff, notes) {
 }
 
 /**
- * @param {import('../core/workspace.js').Workspace} workspace
- * @param {{ projectId: string, manifest: Record<string, any>, projectDir: string, storyId: string, repoName: string, approvalId?: string | null, dryRun?: boolean, risks?: string | null, dependencies?: string | null, title?: string | null, logger?: import('../core/logger.js').Logger, env?: NodeJS.ProcessEnv }} input
+ * @typedef {{ projectId: string, manifest: Record<string, any>, projectDir: string, storyId: string, repoName: string, approvalId?: string | null, dryRun?: boolean, risks?: string | null, dependencies?: string | null, title?: string | null, logger?: import('../core/logger.js').Logger, env?: NodeJS.ProcessEnv }} PullRequestInput
+ * @typedef {{ input: PullRequestInput, repo: Record<string, any>, repoPath: string, headSha: string, payload: Record<string, any> }} Prepared
  */
-export async function createPullRequest(workspace, input) {
+
+/**
+ * Check that the repository is ready for a pull request and work out exactly what would be sent.
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {PullRequestInput} input
+ * @returns {Promise<Prepared>}
+ */
+async function preparePullRequest(workspace, input) {
   const { manifest, projectId, storyId, repoName } = input;
   const repo = manifest.repositories.find((/** @type {any} */ candidate) => candidate.name === repoName);
   if (!repo) {
     throw new AutoDevError(ErrorCodes.PROJECT_SCOPE_VIOLATION, `Repository "${repoName}" is not part of project "${projectId}".`);
   }
   const run = loadRun(workspace, projectId, storyId);
+  if (run.replay) throw new AutoDevError(ErrorCodes.POLICY_PROHIBITED, `${storyId} is a replay of ${run.replay.of}. Nothing of a replay is pushed. Compare it with what was shipped: autodev replay compare --story ${storyId}`);
   const repoPath = repoPathFor(input.projectDir, repo, run);
   const state = run.repos[repoName];
   if (!state?.featureBranch || !state.baseBranch) {
@@ -135,50 +143,47 @@ export async function createPullRequest(workspace, input) {
     targetBranch: state.baseBranch,
     // Shown to the approver: whether the base came from the story or was named by hand.
     targetBranchSource: state.baseBranchSource ?? 'story',
-    headSha: status.headSha,
+    headSha: String(status.headSha),
     title,
     description: buildDescription(run, repoName, diff, input),
   };
 
-  const gate = await enforcePolicy(workspace, {
-    projectId,
-    action: Actions.CREATE_PR,
-    policy: manifest.policies.createPR,
-    summary: `Push ${state.featureBranch} and open a pull request into ${state.baseBranch} for ${repoName} (${storyId})`,
-    payload,
-    approvalId: input.approvalId,
-    dryRun: input.dryRun,
-  });
-  if (!gate.proceed) return { dryRun: true, wouldCreate: payload };
+  return { input, repo, repoPath, headSha: String(status.headSha), payload };
+}
 
-  try {
-    // What is pushed is the commit that was checked and approved, not whatever the branch points at by now.
-    const now = await git.inspectRepo(repoPath);
-    if (now.headSha !== status.headSha || now.currentBranch !== state.featureBranch) {
-      throw new AutoDevError(ErrorCodes.GATE_FAILED, `"${repoName}" changed while the pull request was being opened. Nothing was pushed; run the gates for the current code and request the pull request again.`);
-    }
-    await git.pushBranch({
-      repoPath, name: repoName, branch: state.featureBranch, protectedBranches: manifest.branching.protected,
-      approvedUrl: git.approvedRepoUrl(manifest, repo, input.env),
-    });
-  } catch (error) {
-    await restoreApproval(workspace, { projectId, id: gate.approvalId, reason: `push failed: ${/** @type {Error} */ (error).message}` }).catch(() => false);
-    throw error;
+/** @param {Prepared} prepared */
+const summaryOf = ({ payload, input }) => `Push ${payload.sourceBranch} and open a pull request into ${payload.targetBranch} for ${payload.repository} (${input.storyId})`;
+
+/**
+ * Push the branch and open the pull request that was approved. Throws when either did not happen.
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {Prepared} prepared
+ * @param {string | null} approvalId
+ */
+async function openPullRequest(workspace, prepared, approvalId) {
+  const { input, repo, repoPath, headSha, payload } = prepared;
+  const { manifest, projectId, storyId, repoName } = input;
+  // What is pushed is the commit that was checked and approved, not whatever the branch points at by now.
+  const now = await git.inspectRepo(repoPath);
+  if (now.headSha !== headSha || now.currentBranch !== payload.sourceBranch) {
+    throw new AutoDevError(ErrorCodes.GATE_FAILED, `"${repoName}" changed while the pull request was being opened. It was not pushed; run the gates for the current code and request the pull request again.`);
   }
+  await git.pushBranch({
+    repoPath, name: repoName, branch: payload.sourceBranch, protectedBranches: manifest.branching.protected,
+    approvedUrl: git.approvedRepoUrl(manifest, repo, input.env),
+  });
 
   /** @type {Record<string, any>} */
   let pr;
   try {
     const transport = await createTransport('bitbucket', manifest, { projectId, logger: input.logger, env: input.env });
     try {
-      pr = await bitbucket.createPullRequest(transport, manifest, repo, payload);
+      pr = await bitbucket.createPullRequest(transport, manifest, repo, /** @type {any} */ (payload));
     } finally {
       await transport.close();
     }
   } catch (error) {
     if (!(error instanceof AutoDevError) || (error.code !== ErrorCodes.AUTH_REQUIRED && error.code !== ErrorCodes.NOT_CONFIGURED)) {
-      // The branch is pushed but no pull request exists. The approval covers the same content, so it can be used again.
-      await restoreApproval(workspace, { projectId, id: gate.approvalId, reason: `pull request not created: ${/** @type {Error} */ (error).message}` }).catch(() => false);
       throw error;
     }
     // Without an API token the branch is pushed and the user opens the PR themselves.
@@ -187,7 +192,7 @@ export async function createPullRequest(workspace, input) {
       created: false,
       id: null,
       url: null,
-      manualUrl: baseUrl && manifest.bitbucket.flavor && manifest.bitbucket.projectKey ? bitbucket.manualPullRequestUrl(manifest, repo, baseUrl, payload) : null,
+      manualUrl: baseUrl && manifest.bitbucket.flavor && manifest.bitbucket.projectKey ? bitbucket.manualPullRequestUrl(manifest, repo, baseUrl, /** @type {any} */ (payload)) : null,
       reason: `The branch was pushed, but the PR could not be created through the API (${error.code}). Open it with the link, using the prepared title and description.`,
       title: payload.title,
       description: payload.description,
@@ -195,13 +200,109 @@ export async function createPullRequest(workspace, input) {
   }
 
   await updateRun(workspace, projectId, storyId, (current) => {
-    repoState(current, repoName).pr = { id: pr.id, url: pr.url ?? pr.manualUrl ?? null, created: pr.created, at: new Date().toISOString(), headSha: status.headSha };
+    repoState(current, repoName).pr = { id: pr.id, url: pr.url ?? pr.manualUrl ?? null, created: pr.created, at: new Date().toISOString(), headSha, approvalId };
     addHistory(current, 'pr', { repo: repoName, id: pr.id, created: pr.created });
   });
   await appendAudit(workspace, projectId, {
     action: 'bitbucket.pr.created',
     outcome: pr.id ? 'success' : 'info',
-    details: { storyId, repository: repoName, prId: pr.id, url: pr.url ?? pr.manualUrl ?? null, approvalId: gate.approvalId, headSha: status.headSha },
+    details: { storyId, repository: repoName, prId: pr.id, url: pr.url ?? pr.manualUrl ?? null, approvalId, headSha },
   });
-  return { ...pr, repository: repoName, sourceBranch: payload.sourceBranch, targetBranch: payload.targetBranch, approvalId: gate.approvalId };
+  return { ...pr, repository: repoName, sourceBranch: payload.sourceBranch, targetBranch: payload.targetBranch, approvalId };
+}
+
+/**
+ * When the push or the pull request did not happen, the approval covers the same content and can be used again.
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {string} projectId @param {string | null} approvalId @param {unknown} error
+ */
+const giveBack = (workspace, projectId, approvalId, error) => restoreApproval(workspace, { projectId, id: approvalId, reason: `not opened: ${/** @type {Error} */ (error).message}` }).catch(() => false);
+
+/**
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {PullRequestInput} input
+ * @returns {Promise<Record<string, any>>}
+ */
+export async function createPullRequest(workspace, input) {
+  const prepared = await preparePullRequest(workspace, input);
+  const gate = await enforcePolicy(workspace, {
+    projectId: input.projectId, action: Actions.CREATE_PR, policy: input.manifest.policies.createPR,
+    summary: summaryOf(prepared), payload: prepared.payload, approvalId: input.approvalId, dryRun: input.dryRun,
+  });
+  if (!gate.proceed) return { dryRun: true, wouldCreate: prepared.payload };
+  try {
+    return await openPullRequest(workspace, prepared, gate.approvalId);
+  } catch (error) {
+    await giveBack(workspace, input.projectId, gate.approvalId, error);
+    throw error;
+  }
+}
+
+/** Every field that is sent, as text: the approval is bound to what the person read. @param {Record<string, any>} payload */
+const asText = (payload) => [
+  `${payload.title}`, `${payload.sourceBranch} -> ${payload.targetBranch} (target branch from: ${payload.targetBranchSource})`, `commit ${payload.headSha}`, '', payload.description,
+].join('\n');
+
+/**
+ * Open the pull requests of every repository the story changes, on one approval that lists them all.
+ *
+ * If one cannot be opened, those before it stay open and the approval is given back: running the command again
+ * with it opens the rest, and only as long as nothing in any of them has changed.
+ * @param {import('../core/workspace.js').Workspace} workspace
+ * @param {Omit<PullRequestInput, 'repoName' | 'title'> & { texts?: Record<string, { risks?: string, dependencies?: string, title?: string }> }} input
+ * @returns {Promise<Record<string, any>>}
+ */
+export async function createPullRequests(workspace, input) {
+  const { projectId, storyId, manifest, texts = {}, ...rest } = input;
+  const run = loadRun(workspace, projectId, storyId);
+  const covered = (/** @type {any} */ state) => Boolean(input.approvalId && state.pr?.approvalId === input.approvalId);
+  const names = Object.keys(run.repos).filter((name) => {
+    const state = run.repos[name];
+    return state.featureBranch && !state.released && (!state.pr || covered(state));
+  }).sort();
+  if (names.every((name) => run.repos[name].pr)) throw new AutoDevError(ErrorCodes.NOT_FOUND, `${storyId} has no repository that still needs a pull request.`);
+  const unknown = Object.keys(texts).filter((name) => !names.includes(name));
+  if (unknown.length > 0) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `The file names repositories that get no pull request: ${unknown.join(', ')}. Those that do: ${names.join(', ')}.`);
+
+  // Every repository is checked before anyone is asked, so that nobody approves a set that cannot be opened.
+  /** @type {Prepared[]} */
+  const all = [];
+  for (const repoName of names) {
+    all.push(await preparePullRequest(workspace, {
+      ...rest, projectId, storyId, manifest, repoName, risks: texts[repoName]?.risks ?? input.risks, dependencies: texts[repoName]?.dependencies ?? input.dependencies, title: texts[repoName]?.title ?? null,
+    }));
+  }
+  const gate = await enforcePolicy(workspace, {
+    projectId, action: Actions.CREATE_PR, policy: manifest.policies.createPR,
+    summary: `Push and open ${all.length} pull request${all.length === 1 ? '' : 's'} for ${storyId}: ${names.join(', ')}`,
+    payload: {
+      storyId, repositories: names,
+      overview: `\n${all.map(({ payload }) => `- ${payload.repository}: ${payload.sourceBranch} -> ${payload.targetBranch}, commit ${payload.headSha.slice(0, 12)}, "${payload.title}"`).join('\n')}`,
+      ...Object.fromEntries(all.map(({ payload }) => [`pull request for ${payload.repository}`, asText(payload)])),
+    },
+    approvalId: input.approvalId, dryRun: input.dryRun,
+  });
+  if (!gate.proceed) return { dryRun: true, wouldCreate: all.map((entry) => entry.payload) };
+
+  /** @type {Array<Record<string, any>>} */
+  const opened = [];
+  for (const prepared of all) {
+    const existing = run.repos[prepared.input.repoName].pr;
+    if (existing) {
+      opened.push({ repository: prepared.input.repoName, id: existing.id, url: existing.url, created: existing.created, note: 'Opened earlier on this approval.' });
+      continue;
+    }
+    try {
+      opened.push(await openPullRequest(workspace, prepared, gate.approvalId));
+    } catch (error) {
+      await giveBack(workspace, projectId, gate.approvalId, error);
+      const cause = error instanceof AutoDevError ? error : new AutoDevError(ErrorCodes.INTERNAL, /** @type {Error} */ (error).message);
+      const waiting = names.filter((name) => !opened.some((entry) => entry.repository === name));
+      throw new AutoDevError(cause.code, `The pull request for ${prepared.input.repoName} was not opened: ${cause.message}${opened.length > 0 ? ` Already open: ${opened.map((entry) => entry.repository).join(', ')}.` : ''}`, {
+        retryable: cause.retryable,
+        details: { ...cause.details, opened, notOpened: waiting, ...(gate.approvalId ? { next: `When the cause is gone, the same approval opens the rest: autodev pr create --story ${storyId} --all --approval ${gate.approvalId}` } : {}) },
+      });
+    }
+  }
+  return { storyId, pullRequests: opened, approvalId: gate.approvalId };
 }

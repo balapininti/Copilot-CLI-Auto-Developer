@@ -27,6 +27,25 @@
         "cwd": ".",
         "timeoutSec": 15
       }
+    ],
+    "permissionRequest": [
+      {
+        "type": "command",
+        "bash": "node scripts/hooks/permission-request.mjs",
+        "powershell": "node scripts/hooks/permission-request.mjs",
+        "cwd": ".",
+        "timeoutSec": 15
+      }
+    ],
+    "notification": [
+      {
+        "matcher": "permission_prompt",
+        "type": "command",
+        "bash": "node scripts/hooks/notification.mjs",
+        "powershell": "node scripts/hooks/notification.mjs",
+        "cwd": ".",
+        "timeoutSec": 15
+      }
     ]
   }
 }

@@ -20,7 +20,8 @@ Use these commands for repository operations instead of raw `git` for anything t
 | Drop a prepared repository that needs no change after all | `autodev repo release --story <S-…> --repo <name> --reason "…"` |
 | Full diff against the release branch | `autodev repo diff --story <S-…> --repo <name>` |
 | Commit on the feature branch | `autodev repo commit --story <S-…> --repo <name> --message "<S-…>: …"` |
-| Push and open the pull request | `autodev pr create --story <S-…> --repo <name> [--risks "…"] [--dependencies "…"] [--approval <id>]` |
+| Push and open the pull requests of a story that changed several repositories, on one approval | `autodev pr create --story <S-…> --all --file <texts.json> [--approval <id>]`, the file being `{ "<repo>": { "risks": "…", "dependencies": "…" } }` |
+| Push and open one pull request | `autodev pr create --story <S-…> --repo <name> [--risks "…"] [--dependencies "…"] [--approval <id>]` |
 | What is done and what is still gating | `autodev run show --story <S-…>` |
 
 **Always work from the latest code.** `repo prepare` fetches from the remote every time and creates the story's own branch from the release branch as it is on the remote at that moment; one story, one new branch, never a branch left over from other work. When a story is picked up again it reports `releaseBranchMovedBy`: if that is not 0, tell the user and check the plan against the new commits. For work that is not a story (an investigation, a question, a review of what is there), run `repo refresh` first; if it reports a repository as not up to date, say so in your report.
@@ -56,4 +57,4 @@ If no Bitbucket API token is available, `pr create` still pushes the approved br
 
 - One commit message format: start with the story number.
 - Never `git push`, `git reset --hard`, `git clean`, `--force` or `--no-verify`. The hook refuses them and so should you.
-- Multiple repositories for one story: prepare, test, review and open a PR for each, and name the dependency order in `--dependencies`.
+- Multiple repositories for one story: prepare, test and review each, then open all pull requests together with `--all`, and name the dependency order in each one's `dependencies`. If it fails half way, `details.opened` and `details.notOpened` say where it stands, and the same approval opens the rest.

@@ -45,9 +45,14 @@
     Model for this session, passed to Copilot CLI as --model. Default: whatever
     Copilot CLI is set to. Use the name Copilot CLI shows under /model.
 
+.PARAMETER AskForReadCommands
+    Ask also before autodev commands that only read (next, context, plan show
+    and similar). Without this switch they run without a permission prompt;
+    everything else is always asked about.
+
 .PARAMETER AllowReadCommands
-    Let autodev commands that only read (next, context, plan show and similar)
-    run without a permission prompt. Everything else is still asked about.
+    No longer needed: this is the default now. Accepted so that shortcuts made
+    for an earlier version keep working.
 
 .PARAMETER InstallUserLevel
     Also copy the agents and skills into the user-level Copilot folders
@@ -79,6 +84,8 @@ param(
 
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$')]
     [string]$Model = '',
+
+    [switch]$AskForReadCommands,
 
     [switch]$AllowReadCommands,
 
@@ -346,9 +353,12 @@ try {
             Set-ProcessVariable -Name 'AUTODEV_PROJECT' -Value $Project
         }
 
-        $allowReads = $null
-        if ($AllowReadCommands) {
-            $allowReads = '1'
+        $allowReads = '1'
+        if ($AskForReadCommands) {
+            $allowReads = $null
+            if ($AllowReadCommands) {
+                Write-Host 'Both -AskForReadCommands and -AllowReadCommands were given: you will be asked.'
+            }
         }
         Set-ProcessVariable -Name 'AUTODEV_ALLOW_READS' -Value $allowReads
 

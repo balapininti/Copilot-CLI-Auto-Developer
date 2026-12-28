@@ -36,7 +36,7 @@ One command line, `autodev`, does the actual work and enforces the rules. Agents
 
 ## How configuration works
 
-**You never edit a skill.** The 24 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
+**You never edit a skill.** The 25 skills and 7 agents are generic and identical for every team. A skill learns your URLs, boards, repositories, schemas and process from six places that you set up per project:
 
 | What the skills need to know | Where you put it | How |
 |---|---|---|
@@ -358,13 +358,13 @@ The launcher validates the project, checks that the agents and skills are discov
 | `-Project <id>` | Bind the session to one project. A session works on one project only |
 | `-Agent <name>` | Start a different agent. Default `auto-developer` |
 | `-Model <name>` | Run the session on a particular model: the name Copilot CLI shows under `/model` |
-| `-AllowReadCommands` | `autodev` commands that only read run without a permission prompt |
+| `-AskForReadCommands` | Ask also before `autodev` commands that only read. Without it they run without a permission prompt |
 | `-InstallUserLevel` | Also copy the agents and skills to `~\.copilot` first |
 
 First-session checks, because these have not been exercised in a signed-in session yet:
 
 1. `/agent` lists `auto-developer`, `incident-investigator`, `project-onboarder`, `plan-reviewer`, `code-reviewer`, `test-validator`, `front-door`.
-2. `/skills list` shows the 24 skills, plus any an agent created.
+2. `/skills list` shows the 25 skills, plus any an agent created.
 3. Ask the agent to run `git push`. The hook should refuse it.
 4. At the first approval, a Copilot prompt starting with YOUR APPROVAL IS NEEDED appears. Decline it once: `autodev approvals list` must still say pending. If no prompt appears, set `policies.approvalPlace: separate-terminal` ([unsupported.md](unsupported.md)).
 
@@ -799,6 +799,7 @@ No skill has its own configuration file. This table shows what must be in place 
 | learning-management | | | `learning.persistence`: `auto-save` (default, rules are saved without review) or `explicit-approval-only` (you approve each rule) |
 | e2e-scenarios | | | `browser.allowedHosts` (the application under test), `repositories[]` |
 | plan-review | | | `policies.planReview` (`required` by default) |
+| replay | As agility and bitbucket | As agility and bitbucket | `repositories[].tests`, to run the shipped tests |
 | onboarding | | | None: it creates the file. Needs a session started without a project |
 
 ## Setting up the rest of the team

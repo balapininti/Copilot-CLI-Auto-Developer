@@ -233,15 +233,18 @@ export function installUserLevel(options = {}) {
   }
   // The hook must travel with the agents: without it a session started in
   // another folder would have the agents but not the guard on their tools.
-  /** @param {string} script @param {number} timeoutSec */
-  const hook = (script, timeoutSec) => {
+  /** @param {string} script @param {number} timeoutSec @param {string} [matcher] */
+  const hook = (script, timeoutSec, matcher = '') => {
     const command = `node "${path.join(AUTOMATION_ROOT, 'scripts', 'hooks', script)}"`;
-    return [{ type: 'command', bash: command, powershell: command, timeoutSec }];
+    return [{ ...(matcher ? { matcher } : {}), type: 'command', bash: command, powershell: command, timeoutSec }];
   };
   ensureDir(path.join(home, 'hooks'));
   atomicWriteJson(path.join(home, USER_HOOK), {
     version: 1,
-    hooks: { preToolUse: hook('pre-tool-use.mjs', 30), sessionStart: hook('session-start.mjs', 15), agentStop: hook('agent-stop.mjs', 15) },
+    hooks: {
+      preToolUse: hook('pre-tool-use.mjs', 30), sessionStart: hook('session-start.mjs', 15), agentStop: hook('agent-stop.mjs', 15),
+      permissionRequest: hook('permission-request.mjs', 15), notification: hook('notification.mjs', 15, 'permission_prompt'),
+    },
   });
   for (const stale of previous) {
     if (!copies.some((copy) => copy.to === stale)) removeInstalled(home, stale);

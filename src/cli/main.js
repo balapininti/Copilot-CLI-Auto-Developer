@@ -25,6 +25,7 @@ import { integrationCommands } from './commands/integrations.js';
 import { deployedCommands } from './commands/deployed.js';
 import { legacyCommands } from './commands/legacy.js';
 import { localRunCommands } from './commands/localrun.js';
+import { autonomyCommands } from './commands/autonomy.js';
 import { monitoringCommands } from './commands/monitoring.js';
 import { projectCommands } from './commands/project.js';
 import { assistCommands } from './commands/assist.js';
@@ -128,6 +129,9 @@ const OPTIONS = {
   draft: { type: 'boolean' },
   delete: { type: 'boolean' },
   slice: { type: 'string' },
+  shipped: { type: 'string' },
+  base: { type: 'string' },
+  'skip-tests': { type: 'boolean' },
 };
 
 /**
@@ -145,7 +149,7 @@ const OPTIONS = {
  */
 
 /** @type {Record<string, Command>} */
-export const COMMANDS = { ...projectCommands, ...integrationCommands, ...monitoringCommands, ...scenarioCommands, ...assistCommands, ...legacyCommands, ...deployedCommands, ...localRunCommands, ...storyCommands };
+export const COMMANDS = { ...projectCommands, ...integrationCommands, ...monitoringCommands, ...scenarioCommands, ...assistCommands, ...legacyCommands, ...deployedCommands, ...localRunCommands, ...storyCommands, ...autonomyCommands };
 
 function helpText() {
   const names = Object.keys(COMMANDS).sort();

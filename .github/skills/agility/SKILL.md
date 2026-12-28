@@ -43,7 +43,7 @@ Criteria written into the description under an "Acceptance criteria" heading are
 
 1. **Read** the title, description, comments, attachments' names and linked items. Then `autodev repo refresh` and read what the code does today for this case: the current behaviour, its limits and its error messages are where most missing criteria are found.
 2. **Write** one criterion for each thing that can be observed when the story is done: given a situation, what the user or the calling system sees. Cover the main case, what happens with bad or missing input, who may do it, and what must stay as it is. For a defect, see the next section first. Leave out how it is built.
-3. **Ask** the user only what the ticket and the code leave open and what would change the work. A few questions at a time, each with the answer you would assume.
+3. **Ask** the user only what the ticket and the code leave open and what would change the work. Ask everything in one message, numbered, each with the answer you would assume, so that they can reply "1 yes, 2 no". Include a missing release branch and anything else that has to be settled before the plan. Put the questions and answers in the file below as `questions`; they are then not asked again.
 4. **Propose.** Write a JSON file in the temporary folder, then `autodev story criteria --story <S-…> --file <file>`:
 
    ```json
@@ -51,7 +51,8 @@ Criteria written into the description under an "Acceptance criteria" heading are
        { "criterion": "A member with an active discount sees the reduced total on the order page.", "source": "ticket", "basis": "Description: 'members should get their discount'" },
        { "criterion": "A guest sees the full price and no discount line.", "source": "assumption", "basis": "The ticket does not mention guests; PricingService.java:41 gives them no discount today" }
      ],
-     "outOfScope": [ "Discounts on past orders" ] }
+     "outOfScope": [ "Discounts on past orders" ],
+     "questions": [ { "question": "Does the discount apply before tax?", "answer": "Yes" } ] }
    ```
 
    `source` is `ticket`, `comment`, `code`, `data` (rows you read), `document` (a page, contract, regulation or legacy program that states the rule), `user` or `assumption`. Mark what you assumed as an assumption; the user is shown it as one.
@@ -86,7 +87,7 @@ Do not assume it used to work. The implementation may have been wrong from the f
 
 ## What is unclear, before the plan
 
-`autodev story clarify --story <S-…> --answers <file.json>` records the questions and the user's answers: `[ { "question": "…", "answer": "…" } ]`. They are given to whoever plans, builds and reviews. Nothing unclear: `--notes "what you checked and why"`. Look for a word with two meanings, a limit without a number, a case the ticket skips, and a clash with what the code does now.
+`autodev story clarify --story <S-…> --answers <file.json>` records the questions and the user's answers: `[ { "question": "…", "answer": "…" } ]`. They are given to whoever plans, builds and reviews. Ask everything in one message. Nothing unclear: `--notes "what you checked and why"`. Look for a word with two meanings, a limit without a number, a case the ticket skips, and a clash with what the code does now.
 
 ## Write (follows the project's approval policy)
 

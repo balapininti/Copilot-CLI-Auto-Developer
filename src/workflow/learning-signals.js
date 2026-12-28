@@ -45,7 +45,7 @@ function loadRuns(workspace, projectId) {
   const runs = [];
   for (const name of fs.readdirSync(dir).filter((entry) => entry.endsWith('.json')).slice(0, MAX_RUNS)) {
     const run = readJson(path.join(dir, name), /** @type {Record<string, any> | null} */ (null));
-    if (run !== null && typeof run.storyId === 'string') runs.push(run);
+    if (run !== null && typeof run.storyId === 'string' && !run.replay) runs.push(run);
   }
   return runs;
 }

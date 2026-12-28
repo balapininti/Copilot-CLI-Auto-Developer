@@ -57,6 +57,7 @@ if (decision.decision === 'deny') {
 } else if (decision.decision === 'ask') {
   process.stdout.write(`${JSON.stringify({ permissionDecision: 'ask', permissionDecisionReason: decision.reason })}\n`);
 } else if (decision.decision === 'read-only' && process.env.AUTODEV_ALLOW_READS === '1') {
-  // Opt-in (Start-AutoDev.ps1 -AllowReadCommands): autodev commands that only read are not prompted for.
+  // Set by Start-AutoDev.ps1 unless -AskForReadCommands: autodev commands that only read are not prompted for.
+  // permission-request.mjs says the same at the moment Copilot is about to ask.
   process.stdout.write(`${JSON.stringify({ permissionDecision: 'allow', permissionDecisionReason: 'An autodev command that only reads.' })}\n`);
 }
