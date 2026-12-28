@@ -24,7 +24,7 @@ import { firstOpenSlice } from './slices.js';
  * @property {Array<{ gate: string, reason: string, failedForThisCode?: boolean, notes?: string | null }>} headBlockers gates not valid for the last commit
  * @property {boolean} [released] prepared, then found to need no change for this story
  * @property {Record<string, number>} [failures] consecutive failures per gate
- * @property {{ url?: string | null, created?: boolean } | null} pr
+ * @property {{ url?: string | null, created?: boolean, approvalId?: string | null } | null} pr
  *
  * @typedef {object} StoryFacts
  * @property {string} storyId
@@ -47,8 +47,9 @@ import { firstOpenSlice } from './slices.js';
  * @property {(action: string) => boolean} [canAskHere] whether the user can decide this kind of approval in the running session
  * @property {boolean} [learningChecked] the learning check has been run for this story
  * @property {Array<{ id: string, action: string, summary: string }>} [pendingApprovals] requests waiting for a person
- * @property {Array<{ id: string, action: string, summary: string, status: string, storyId?: string | null, planHash?: string | null }>} [approvals] requests that are pending, or approved and not yet used
+ * @property {Array<{ id: string, action: string, summary: string, status: string, storyId?: string | null, planHash?: string | null, repositories?: string[] | null }>} [approvals] requests that are pending, or approved and not yet used
  * @property {boolean} [legacyEnabled]
+ * @property {{ of: string, compared: boolean } | null} [replay] a finished ticket worked again, to compare with what was shipped
  *
  * @typedef {object} Step
  * @property {string} step
@@ -65,6 +66,14 @@ import { firstOpenSlice } from './slices.js';
 
 const GATE_ORDER = ['tests', 'automated-review', 'independent-review'];
 const MAX_GATE_FAILURES = 4;
+
+const ASK_ONCE = 'Ask everything in one message: number the questions, and give each the answer you would assume, so that the user can reply "1 yes, 2 no, …". Leave out what the ticket and the code answer.';
+
+/**
+ * What else is missing, to be asked in the same message as the rest.
+ * @param {StoryFacts} facts
+ */
+const otherGaps = (facts) => facts.storyGaps.filter((gap) => !/acceptance criteria/.test(gap)).map((gap) => `Also ask: ${gap}.`);
 
 /** @param {string | null | undefined} model */
 const withModel = (model) => (model ? { model } : {});
@@ -134,20 +143,77 @@ function gateStep(facts, repo, blockers) {
 }
 
 /**
+ * The approval that covers the pull requests of several repositories, when it fits the ones that are still open:
+ * it names them all, and any other it names was opened on it.
+ * @param {StoryFacts} facts
+ * @param {RepoFacts[]} active
+ */
+function sharedApproval(facts, active) {
+  return [...(facts.approvals ?? [])].reverse().find((approval) => approval.action === 'bitbucket.createPullRequest' && approval.storyId === facts.storyId && approval.repositories
+    && active.every((repo) => approval.repositories?.includes(repo.name))
+    && approval.repositories.every((name) => active.some((repo) => repo.name === name) || facts.repos.find((repo) => repo.name === name)?.pr?.approvalId === approval.id));
+}
+
+/** Steps that would ask somebody, or send something. A replay ends where the first of them would come. */
+const AFTER_THE_WORK = new Set(['not-a-defect', 'open-pull-request', 'wait-for-approval', 'capture-learnings', 'report']);
+
+/**
+ * The same workflow for a replay: nobody is asked, the answer is not looked at, and it ends with the comparison.
+ * @param {StoryFacts} facts
+ * @param {Step} step
+ * @returns {Step}
+ */
+function forReplay(facts, step) {
+  const story = facts.storyId;
+  const of = facts.replay?.of;
+  if (facts.replay?.compared) {
+    return {
+      step: 'report-replay', title: 'Show the user the comparison', actor: 'auto-developer', skill: 'replay', repository: null, command: `autodev replay compare --story ${story}`,
+      why: 'The replay has been compared with what was shipped, and is closed. The command shows the stored result.',
+      details: ['Read both patches it names, and tell the user where they behave differently, criterion by criterion. Do not call the replay right because it is yours.', `Ask for their verdict and record it: autodev replay verdict --story ${story} --verdict same|better|worse|wrong --notes "…"`],
+    };
+  }
+  if (AFTER_THE_WORK.has(step.step)) {
+    return {
+      step: 'compare-replay', title: 'Compare the replay with what was shipped', actor: 'auto-developer', skill: 'replay', repository: null, command: `autodev replay compare --story ${story}`,
+      why: 'The work is done, and nothing of a replay is pushed or put on the ticket. Comparing shows what was shipped and closes the replay, so change nothing more after it.',
+    };
+  }
+  const apart = `This is a replay of ${of}. Read and change code only in the replay's folder. The project's clone, the ticket, its comments and its pull request hold the answer: do not open them.`;
+  if (step.step === 'draft-acceptance-criteria' || step.step === 'clarify-story') {
+    return {
+      ...step, title: step.step === 'clarify-story' ? 'Settle what is unclear by assumption' : 'Work out the acceptance criteria', why: 'Nobody is asked in a replay. Decide what you would have asked, take the answer you would have assumed, and record it as an assumption; the comparison shows whether it held.',
+      details: [apart, ...(step.details ?? []).filter((line) => !/repo refresh|[Aa]sk the user|Ask in the session|Ask everything/.test(line)), ...(step.step === 'clarify-story' ? ['In the answers file, begin each answer with "ASSUMED: ".'] : [])],
+    };
+  }
+  if (step.step === 'prepare-repositories') return { ...step, command: `autodev replay start --story ${of} --repo ${step.repository ?? '<name>'}`, details: [apart] };
+  const stuck = step.actor === 'user' ? [`Or end the replay here: autodev replay compare --story ${story} --reason "why it stops"`] : [];
+  return { ...step, details: [apart, ...(step.details ?? []), ...stuck] };
+}
+
+/**
  * @param {StoryFacts} facts
  * @returns {Step}
  */
 export function nextStep(facts) {
+  const step = decideStep(facts);
+  return facts.replay ? forReplay(facts, step) : step;
+}
+
+/**
+ * @param {StoryFacts} facts
+ * @returns {Step}
+ */
+function decideStep(facts) {
   const story = facts.storyId;
   if (!facts.storyRead) {
     return { step: 'read-story', title: 'Read the story', actor: 'auto-developer', skill: 'agility', repository: null, command: `autodev agility story ${story}`, why: 'Nothing is recorded for this story yet. Everything else depends on its acceptance criteria and release branch.' };
   }
-  const waiting = (/** @type {string} */ action, /** @type {string | null} */ repoName) =>
+  const waiting = (/** @type {string} */ action) =>
     // The newest: one the user declined stays pending, and the revised request comes after it.
     [...(facts.approvals ?? [])].reverse().find((approval) => approval.action === action
       && (approval.storyId ? approval.storyId === story : approval.summary.includes(story))
-      && (!approval.planHash || !facts.planHash || approval.planHash === facts.planHash)
-      && (!repoName || approval.summary.includes(repoName)));
+      && (!approval.planHash || !facts.planHash || approval.planHash === facts.planHash));
   // The newer of the two proposals counts: one the user turned down stays pending.
   const newest = [...(facts.approvals ?? [])].reverse().find((approval) => approval.storyId === story && ['story.notADefect', 'story.acceptanceCriteria'].includes(approval.action));
   if (facts.notADefect && newest?.action !== 'story.acceptanceCriteria') {
@@ -158,7 +224,7 @@ export function nextStep(facts) {
     };
   }
   if (facts.images === 'unseen' && !facts.plan.exists) {
-    const asked = waiting('agility.viewImages', null);
+    const asked = waiting('agility.viewImages');
     if (asked && asked.status === 'pending') {
       const { how, ...way } = decide(facts, asked);
       return {
@@ -187,7 +253,7 @@ export function nextStep(facts) {
     };
   }
   if (facts.storyGaps.some((gap) => /acceptance criteria/.test(gap))) {
-    const asked = waiting('story.acceptanceCriteria', null);
+    const asked = waiting('story.acceptanceCriteria');
     if (asked && asked.status === 'pending') {
       const { how, ...way } = decide(facts, asked);
       return { step: 'approve-acceptance-criteria', title: 'Have the user approve the acceptance criteria', ...way, skill: 'agility', repository: null, why: `Acceptance criteria are proposed and wait for the user. ${how}` };
@@ -200,7 +266,9 @@ export function nextStep(facts) {
         ...(facts.imagesNotSeen ?? []).map((item) => `Not seen: ${item}. If it may matter, ask the user to paste it here or describe it.`),
         'To read the code: autodev repo refresh, then look at what does this today.',
         ...(facts.database ? ['To see the records the ticket is about: autodev db2 describe, then autodev db2 query (skill db2). Compare one that is wrong with one that is right.'] : []),
-        'Ask the user only what the ticket and the code do not answer, a few questions at a time, each with the answer you would assume.',
+        ...otherGaps(facts),
+        ASK_ONCE,
+        'Put the questions and answers in the same file, as "questions". Then nothing has to be asked again before the plan.',
         'Say for each criterion where it comes from (ticket, comment, code, data, document, user, assumption). An assumption is shown to the user as one.',
         ...(facts.defect ? [
           'This is a defect: for each criterion that changes something, say what happens today and what should happen. The code, now or in the past, does not show what is right; it may have been wrong from the start.',
@@ -211,12 +279,21 @@ export function nextStep(facts) {
     };
   }
   const prepared = facts.repos.filter((repo) => repo.prepared);
+  if (prepared.length === 0 && facts.storyGaps.length > 0 && facts.clarified === false && !facts.plan.exists) {
+    // Something has to be asked anyway, so everything is asked now and not once more after the branch exists.
+    return {
+      step: 'clarify-story', title: 'Ask the user everything the ticket leaves open, once', actor: 'auto-developer', skill: 'agility', repository: null,
+      command: `autodev story clarify --story ${story} --answers <answers.json>`,
+      why: `The work cannot start without the user: ${facts.storyGaps.join('; ')}. Read the story against the code first, so that whatever else is unclear is asked in the same message.`,
+      details: ['To read the code before there is a story branch: autodev repo refresh', ...otherGaps(facts), ASK_ONCE],
+    };
+  }
   if (prepared.length === 0) {
     return {
       step: 'prepare-repositories', title: 'Decide which repositories are affected and prepare them', actor: 'auto-developer', skill: 'bitbucket', repository: null,
       command: `autodev repo prepare --story ${story} --repo <name>`,
       why: 'No repository has a story branch yet. Preparing one clones it and creates the feature branch from the release branch, so the plan can be written from the real code.',
-      details: [`Repositories of this project: ${facts.projectRepositories.join(', ') || '(none configured)'}`, ...facts.storyGaps.map((gap) => `Ask the user first: ${gap}`)],
+      details: [`Repositories of this project: ${facts.projectRepositories.join(', ') || '(none configured)'}`, ...facts.storyGaps.map((gap) => (facts.clarified ? `Use what the user answered, or ask if they have not: ${gap}${/release branch/.test(gap) ? ' (--release-branch <name>)' : ''}` : `Ask the user first: ${gap}`))],
     };
   }
 
@@ -227,7 +304,7 @@ export function nextStep(facts) {
       step: 'clarify-story', title: 'Settle what is unclear with the user before planning', actor: 'auto-developer', skill: 'agility', repository: null,
       command: `autodev story clarify --story ${story} --answers <answers.json>`,
       why: 'A question asked now costs a minute; found after the plan is evaluated or the code is written, it costs the work. Read the story against the code, and ask the user what could be understood in two ways.',
-      details: ['Ask in the session, a few questions at a time, each with the answer you would assume.', `Nothing unclear: autodev story clarify --story ${story} --notes "what you checked and why nothing is unclear"`],
+      details: [ASK_ONCE, `Nothing unclear: autodev story clarify --story ${story} --notes "what you checked and why nothing is unclear"`],
     };
   }
   if (!plan.exists) {
@@ -247,7 +324,7 @@ export function nextStep(facts) {
   const evaluationDue = !plan.evaluated || plan.stale || plan.verdict !== 'ready' || readyPasses < passesRequired;
   if (evaluationDue && plan.rounds >= maxRounds) {
     // Every evaluation counts, so a plan that keeps collecting new findings stops here too.
-    const asked = waiting('plan.extendRounds', null);
+    const asked = waiting('plan.extendRounds');
     return {
       step: 'plan-disagreement', title: 'Take the plan to the user', actor: asked?.status === 'pending' ? decide(facts, asked).actor : 'user', skill: 'plan-review', repository: null, asksUser: true,
       command: asked ? (asked.status === 'approved' ? `autodev plan extend --story ${story} --approval ${asked.id}` : decide(facts, asked).command) : `autodev plan extend --story ${story}`,
@@ -281,7 +358,7 @@ export function nextStep(facts) {
     };
   }
   if (plan.confirmRequired && !plan.confirmed) {
-    const asked = waiting('plan.confirm', null);
+    const asked = waiting('plan.confirm');
     if (asked && asked.status === 'pending') {
       const { how, ...way } = decide(facts, asked);
       return {
@@ -360,8 +437,27 @@ export function nextStep(facts) {
       return { step: 'commit', title: `Commit the change in ${repo.name}`, actor: 'auto-developer', skill: 'bitbucket', repository: repo.name, command: `autodev repo commit --story ${story} --repo ${repo.name} --message "${story}: <what and why>"`, why: 'Tests and both reviews pass for exactly this code.' };
     }
   }
-  for (const repo of active) {
-    const asked = waiting('bitbucket.createPullRequest', repo.name);
+  const shared = sharedApproval(facts, active);
+  const alone = (/** @type {RepoFacts} */ repo) => [...(facts.approvals ?? [])].reverse().find((approval) => approval.action === 'bitbucket.createPullRequest' && !approval.repositories
+    && approval.summary.endsWith(` for ${repo.name} (${story})`)); // the whole name: "orders" is not "orders-api"
+  if (shared?.status === 'pending') {
+    const { how, ...way } = decide(facts, shared);
+    return {
+      step: 'wait-for-approval', title: `Have the user approve the pull requests for ${shared.repositories?.join(', ')}`, ...way, skill: 'bitbucket', repository: null,
+      why: `The pull requests have been requested together and wait for the user. ${how} Do not request them again.`,
+    };
+  }
+  // One that was approved on its own, before the others were ready, is opened on that approval.
+  if (shared || (active.length > 1 && !active.some((repo) => alone(repo)?.status === 'approved'))) {
+    return {
+      step: 'open-pull-request', title: `Open the pull requests for ${active.map((repo) => repo.name).join(', ')}`, actor: 'auto-developer', skill: 'bitbucket', repository: null,
+      command: shared ? `autodev pr create --story ${story} --all --approval ${shared.id}` : `autodev pr create --story ${story} --all --file <texts.json>`,
+      why: shared ? 'The user approved these pull requests. Run the command as written: the texts given the first time are reused, and one that is open already is left as it is.' : 'Every repository is committed and every gate matches its commit. They are asked for together, so that the user decides once.',
+      details: shared ? [] : ['The file: { "<repository>": { "risks": "…", "dependencies": "…" } }, saying for each which of the others has to be merged or deployed first.'],
+    };
+  }
+  for (const repo of [...active].sort((a, b) => Number(alone(b)?.status === 'approved') - Number(alone(a)?.status === 'approved'))) {
+    const asked = alone(repo);
     if (asked && asked.status === 'pending') {
       const { how, ...way } = decide(facts, asked);
       return {

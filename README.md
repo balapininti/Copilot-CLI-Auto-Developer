@@ -24,7 +24,7 @@ Copilot supplies the reasoning. The framework supplies the rules, and enforces t
 | `project-onboarder` | Builds a new project from repository clones, older skills and documents you point it at; you approve the result |
 | `front-door` | Sorts a request that arrives with no agent chosen and hands it to the one agent that does that work. Does none of the work itself |
 
-**Twenty-four skills**, one per capability: Agility, Bitbucket, DB2, Java/Spring, testing, plan review, code review, browser automation, end-to-end scenarios, Splunk, Dynatrace, incident correlation, root-cause analysis, handoff, authentication, project context, onboarding and learning. They are generic; everything specific to your team lives in the project folder.
+**Twenty-five skills**, one per capability: Agility, Bitbucket, DB2, Java/Spring, testing, plan review, code review, browser automation, end-to-end scenarios, Splunk, Dynatrace, incident correlation, root-cause analysis, handoff, authentication, project context, onboarding and learning. They are generic; everything specific to your team lives in the project folder.
 
 **One command line, `autodev`**, which does the work and enforces the rules. Agents can act only through it.
 
@@ -45,6 +45,7 @@ The agent does not keep this order in its head. Before each step it runs `autode
 - **Baseline end-to-end scenarios from a recording** ([docs/e2e-scenarios.md](docs/e2e-scenarios.md)). Run one journey in your browser and export a HAR; the framework keeps a sanitized outline, the agent works out the screens and selectors from the code, and you approve the scenario. Later stories re-run the scenarios they touch.
 - **Onboarding from what you already have** ([docs/onboarding.md](docs/onboarding.md)). Point the onboarding agent at existing clones, an older skill or a runbook; it shows each fact with its source and proposes the project for your approval.
 - **Learning on every story** ([docs/setup.md](docs/setup.md#step-13-let-it-learn)). Each story ends with a search of the recorded history for mistakes worth turning into a rule. Rules are saved without review by default and marked as such; a project can require your approval for each one.
+- **Seeing how much runs without you** ([docs/autonomy.md](docs/autonomy.md)). A report shows where stories stopped and how long they waited. A finished ticket can be worked again from the code as it was before, and compared with what your team shipped.
 
 ## Try it in five minutes, with no corporate access
 
@@ -194,6 +195,7 @@ node scripts\autodev.mjs help
 | Code | `repo status/refresh/prepare/diff/commit`, `legacy status/list/inbox/import/related/fetch`, `deployed environments/version/checkout`, `docs inbox/prepare/publish/published/list`, `launch status/secrets/propose/start/logs/stop`, `skill list/propose/remove`, `java detect`, `db2 tables/describe/query`, `browser run` |
 | Guidance | `next` (the one next step), `context` (one trimmed bundle per task), `plan check` (looked-up facts about a plan), `code refs` (who uses an identifier) |
 | Quality | `plan submit/show/review`, `test run`, `review run/record`, `run show`, `pr create` |
+| Autonomy | `autonomy report`, `replay start/compare/verdict/report/remove` |
 | End-to-end scenarios | `scenario import/run/propose/apply/list/show/affected` |
 | Monitoring | `splunk search`, `dynatrace problems/metrics`, `monitor run/status/verify-resolution`, `incident list/show/classify/link-pr/close`, `handoff list/authorize/next/complete` |
 | Governance | `approvals list/show/review`, `learn suggest/reflect/propose/apply/list/review/feedback/merge/publish/verify/remove`, `route`, `audit show/verify` |
@@ -217,6 +219,7 @@ node scripts\autodev.mjs help
 | [docs/db2.md](docs/db2.md) | Driver installation, connection profiles, what the SQL guard allows |
 | [docs/upgrading.md](docs/upgrading.md) | Bringing a copy with your own changes up to a new download |
 | [docs/sessions.md](docs/sessions.md) | When to start a new session, fewer permission prompts, several stories at once |
+| [docs/autonomy.md](docs/autonomy.md) | Where stories stop for a person, what was done about it, and replaying finished tickets to see whether the result can be trusted |
 | [docs/rollback.md](docs/rollback.md) | How to undo anything the framework did |
 | [docs/roadmap.md](docs/roadmap.md) | The six phases, what is built, and the exit check that verifies each |
 | [docs/acceptance.md](docs/acceptance.md) | Each acceptance criterion and where it is demonstrated |

@@ -68,11 +68,11 @@ You run that command, read its result, fix what it reports, and run `autodev nex
 
 Get everything a step needs in one call, instead of several commands: `autodev context --story <S-…> --task plan|implement|test|review [--repo <name>]`. Read `gaps` and `leftOut` in the result.
 
-- **read-story** (`agility`): read `gaps`. A missing release branch is a question for the user now. Missing acceptance criteria are the next step.
+- **read-story** (`agility`): read `gaps`. A missing release branch is a question for the user, asked together with whatever else is open. Missing acceptance criteria are the next step.
 - **view-ticket-images**, **approve-ticket-images** (`agility`): the ticket has pictures. The user is asked before they are opened. Look at each one, or say that you could not; never guess.
 - **draft-acceptance-criteria**, **approve-acceptance-criteria** (`agility`): many tickets have none. Work out what "done" means from the ticket, its comments and what the code does today, ask the user here what is left open, and propose the list. They approve it in this session. Never plan against criteria nobody approved. For a defect, set what happens today against what should happen, and do not take the code, now or in the past, as proof of what is right: it may never have worked. Report what else looks wrong.
 - **approve-not-a-defect**, **record-not-a-defect**, **not-a-defect** (`agility`): the evidence says it works as intended. The user agrees or not; no code is changed. Report the reason, and stop.
-- **clarify-story** (`agility`): before the plan, list what could be understood in two ways and ask. If nothing is unclear, record what you checked.
+- **clarify-story** (`agility`): before the plan, list what could be understood in two ways and ask it all in one message. If nothing is unclear, record what you checked.
 - **prepare-repositories** (`bitbucket`): decide which repositories are affected from the story and the service map, and say what supports each choice. `DIRTY_WORKTREE`: stop, show the user. `BRANCH_MISSING`: ask which release branch; use `--release-branch` only with the name the user gives.
 - **write-plan** (`plan-review`): read the code first. Before naming anything you will change, find who uses it: `autodev code refs --symbol <Name>`. Write the plan with the required headings and real file, class, table and endpoint names. Write no code yet.
 - **revise-plan**: resolve every P0 and P1 in `details`. Disagree with evidence, never by leaving a finding out.
@@ -88,7 +88,8 @@ Get everything a step needs in one call, instead of several commands: `autodev c
 - **wrong-branch**: with a clean clone, `autodev repo prepare` goes back to the story branch and keeps its commits and checks. With uncommitted changes it is the user's decision. `CONFLICT` from `repo prepare` means another story's unfinished work is in the clone: finish or hand off that story first.
 - **test** (`testing`, `e2e-scenarios`): `passed: false` → read `blockers`, fix, run again. A required stage that is `not-configured` is for the user. Run the affected scenarios too.
 - **automated-review** (`code-review`): fix every blocker, address majors.
-- **commit**, **open-pull-request** (`bitbucket`): `APPROVAL_REQUIRED` → do what `howToApprove` says; after they approve, rerun with `--approval <id>`. `GATE_FAILED` → run `autodev next`.
+- **compare-replay**, **report-replay** (`replay`): the ticket is a replay of a finished one. Follow that skill: nobody is asked, nothing is pushed, and what was shipped is not looked at before the comparison.
+- **commit**, **open-pull-request** (`bitbucket`): with several repositories, one command asks for all pull requests together. `APPROVAL_REQUIRED` → do what `howToApprove` says; after they approve, rerun with `--approval <id>`. `GATE_FAILED` → run `autodev next`.
 - **capture-learnings** (`learning-management`): every story ends here. For each signal, either propose a rule or dismiss it with a reason. Also propose a rule for any correction the user gave you that will apply again. Give every rule its scope: `--scope project` when it is true because of this project, `--scope skill` when it would be true, word for word, in any project that uses the skill, `--scope agent` when it is about how an agent should work in any project. Then say which saved rules helped or were wrong (`autodev learn feedback`), and merge rules that say the same thing when `autodev learn review` shows a file is filling up.
 - **report**: story, each repository's branch and pull request link, what was tested stage by stage, the review outcome, risks, anything left open, and the approvals waiting for the user. Complete a handoff task with `workflow-handoff`.
 

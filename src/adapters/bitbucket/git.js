@@ -608,3 +608,92 @@ export async function removeWorktree(input) {
   await git(['worktree', 'remove', input.folder], input.mainPath, { what: `git worktree remove (${input.name})` });
   return { removed: true, folder: input.folder, branchKept: state.currentBranch };
 }
+
+/** @param {string} repoPath @param {string} ref @returns {Promise<string | null>} the commit's full id */
+export async function commitOf(repoPath, ref) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/^~-]{0,199}$/.test(ref)) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'That is not a commit id.');
+  const result = await runCommand('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: repoPath });
+  return result.exitCode === 0 ? result.stdout.trim() : null;
+}
+
+/** @param {string} repoPath @param {string} ancestor @param {string} descendant */
+export async function isAncestor(repoPath, ancestor, descendant) {
+  return (await runCommand('git', ['merge-base', '--is-ancestor', ancestor, descendant], { cwd: repoPath })).exitCode === 0;
+}
+
+/**
+ * The commits on a branch's own line of history whose message names the ticket, newest first.
+ * A merged pull request is one commit there, whatever it contained.
+ * @param {string} repoPath @param {string} branch @param {string} storyId
+ */
+export async function commitsNaming(repoPath, branch, storyId) {
+  await verifyReleaseBranch(repoPath, branch);
+  const output = (await git(['log', '--first-parent', '--fixed-strings', '--regexp-ignore-case', `--grep=${storyId}`, '--pretty=format:%H%x1f%P%x1f%as%x1f%B%x1e', `origin/${branch}`], repoPath)).stdout;
+  const whole = new RegExp(`(?<![A-Za-z0-9-])${storyId}(?![0-9])`, 'i'); // S-123 is not S-1234
+  return output.split('\x1e').map((entry) => entry.trim()).filter(Boolean).map((entry) => {
+    const [sha, parents, date, message] = entry.split('\x1f');
+    return { sha, parent: parents.split(' ')[0] || null, date, message };
+  }).filter((commit) => whole.test(commit.message)).map(({ sha, parent, date }) => ({ sha, parent, date }));
+}
+
+/**
+ * A repository of its own that holds the history up to one commit and nothing after it: no remote, no other
+ * branch, no tag. The commit is known in it as the release branch `baseName`.
+ * @param {{ mainPath: string, folder: string, name: string, base: string, baseName: string, branch: string }} input
+ */
+export async function createIsolatedClone(input) {
+  if (fs.existsSync(input.folder) && fs.readdirSync(input.folder).length > 0) {
+    throw new AutoDevError(ErrorCodes.CONFLICT, `The folder for "${input.name}" already exists and is not empty. It was left untouched.`, { details: { folder: input.folder } });
+  }
+  fs.mkdirSync(input.folder, { recursive: true });
+  try {
+    await git(['init', '--quiet', `--initial-branch=${input.branch}`], input.folder);
+    // Protocol 2 serves any commit by its id.
+    await git(['-c', 'protocol.version=2', '-c', 'protocol.file.allow=always', 'fetch', '--quiet', '--no-tags', input.mainPath, `${input.base}:refs/remotes/origin/${input.baseName}`], input.folder, { timeoutMs: 20 * 60_000, what: `git fetch (${input.name})` });
+    await git(['reset', '--quiet', '--hard', `refs/remotes/origin/${input.baseName}`], input.folder);
+    for (const key of ['user.name', 'user.email', 'core.autocrlf', 'core.longpaths']) {
+      const value = (await runCommand('git', ['config', '--local', '--get', key], { cwd: input.mainPath })).stdout.trim();
+      if (value) await git(['config', '--local', key, value], input.folder);
+    }
+  } catch (error) {
+    fs.rmSync(input.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    throw error;
+  }
+}
+
+/**
+ * What changed between two commits.
+ * @param {string} repoPath @param {string} from @param {string} to
+ */
+export async function diffBetween(repoPath, from, to) {
+  const base = ['-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-color', '--no-renames'];
+  const patch = await runChecked('git', [...base, from, to, '--'], { cwd: repoPath, maxOutputBytes: 8 * 1024 * 1024, redactOutput: false });
+  const files = (await git([...base, '--name-status', from, to, '--'], repoPath)).stdout.split('\n').filter(Boolean).map((line) => {
+    const [status, ...rest] = line.split('\t');
+    return { path: rest.join('\t'), removed: status === 'D' };
+  });
+  return { files, patch: patch.stdout, patchIncomplete: patch.truncated };
+}
+
+/**
+ * A throwaway checkout of one commit with some files as they are in another. The caller removes the folder.
+ * @param {{ codePath: string, code: string, filesPath: string, filesFrom: string, files: Array<{ path: string, removed: boolean }> }} input
+ * @returns {Promise<string>} the folder
+ */
+export async function checkoutWithFiles(input) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'autodev-replay-'));
+  try {
+    await git(['init', '--quiet'], folder);
+    for (const [from, commit, ref] of [[input.codePath, input.code, 'code'], [input.filesPath, input.filesFrom, 'files']]) {
+      await git(['-c', 'protocol.version=2', '-c', 'protocol.file.allow=always', 'fetch', '--quiet', '--no-tags', from, `${commit}:refs/replay/${ref}`], folder, { timeoutMs: 20 * 60_000 });
+    }
+    await git(['switch', '--quiet', '--detach', 'refs/replay/code'], folder);
+    const present = input.files.filter((file) => !file.removed).map((file) => `:(literal)${file.path}`);
+    for (let at = 0; at < present.length; at += 50) await git(['checkout', 'refs/replay/files', '--', ...present.slice(at, at + 50)], folder);
+    for (const file of input.files.filter((entry) => entry.removed)) fs.rmSync(path.join(folder, ...file.path.split('/')), { force: true });
+    return folder;
+  } catch (error) {
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    throw error;
+  }
+}

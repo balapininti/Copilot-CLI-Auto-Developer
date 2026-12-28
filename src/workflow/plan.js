@@ -242,7 +242,7 @@ export function checkPlan(run, settings = {}) {
   else if (plan.review.planHash !== plan.hash) blockers.push({ gate: 'plan-review', reason: 'The plan was changed after it was evaluated. The current plan needs an evaluation.' });
   else if (plan.review.verdict !== 'ready') blockers.push({ gate: 'plan-review', reason: `The plan was evaluated as not ready (${plan.review.counts.P0} P0, ${plan.review.counts.P1} P1). Revise it and have it evaluated again.` });
   else if (readyPassesOf(plan) < (settings.passes ?? 1)) blockers.push({ gate: 'plan-review', reason: `The plan has passed ${readyPassesOf(plan)} of ${settings.passes} evaluations. It needs another independent evaluation of the same plan: a second reading regularly finds what the first missed.` });
-  else if (settings.confirm && plan.confirmed?.hash !== plan.hash) blockers.push({ gate: 'plan-review', reason: 'The plan is evaluated as ready, and a person has not confirmed it yet. Run "autodev plan confirm"; it asks them, showing the plan and the findings they would be accepting.' });
+  else if (settings.confirm && !run.replay && plan.confirmed?.hash !== plan.hash) blockers.push({ gate: 'plan-review', reason: 'The plan is evaluated as ready, and a person has not confirmed it yet. Run "autodev plan confirm"; it asks them, showing the plan and the findings they would be accepting.' });
   return { ok: blockers.length === 0, blockers };
 }
 
@@ -281,7 +281,7 @@ function planView(run, settings = {}) {
     passesRequired: settings.passes ?? 1,
     maxRounds: settings.maxRounds ?? null,
     confirmed: plan.confirmed?.hash === plan.hash,
-    confirmationRequired: Boolean(settings.confirm),
+    confirmationRequired: Boolean(settings.confirm) && !run.replay,
     readiness: checkPlan(run, settings),
   };
 }

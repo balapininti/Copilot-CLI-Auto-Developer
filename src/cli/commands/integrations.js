@@ -31,7 +31,7 @@ import { CODE_AREAS, normalizeChecklist } from '../../workflow/checklist.js';
 import { agreedNotADefect, effectiveCriteria } from '../../workflow/criteria.js';
 import { fetchImages, imagesNotSeen, leaveClosed, removeImages, removeOldImages } from '../../workflow/ticket-images.js';
 import { repoPathFor, worktreePath } from '../../workflow/repo-path.js';
-import { createPullRequest } from '../../workflow/pull-request.js';
+import { createPullRequest, createPullRequests } from '../../workflow/pull-request.js';
 import { addHistory, checkGates, loadRun, recordGate, repoState, updateRun } from '../../workflow/run-store.js';
 
 const MAX_PATCH_CHARS = 200_000;
@@ -43,7 +43,7 @@ const MAX_PATCH_CHARS = 200_000;
  * @param {(transport: import('../../core/auth.js').Transport, project: ReturnType<import('../main.js').CommandContext['project']>) => Promise<T>} fn
  * @returns {Promise<T>}
  */
-async function withTransport(ctx, service, fn) {
+export async function withTransport(ctx, service, fn) {
   const project = ctx.project();
   const transport = await createTransport(service, project.manifest, {
     projectId: project.projectId,
@@ -105,7 +105,7 @@ function writeEvidence(ctx, projectId, storyId, name, content) {
  * @param {{ id: string, team: string | null }} story
  * @returns {string} how the check went
  */
-function assertStoryInProject(manifest, story) {
+export function assertStoryInProject(manifest, story) {
   const teams = (manifest.agility.teamNames ?? []).map((/** @type {string} */ name) => name.toLowerCase());
   if (teams.length === 0) return 'not checked: agility.teamNames is empty in project.yaml';
   if (!story.team || !teams.includes(String(story.team).toLowerCase())) {
@@ -126,11 +126,12 @@ function assertStoryInProject(manifest, story) {
  */
 export async function resolveLabels(ctx, params) {
   if (!params.some(isLabel)) return { params, identifiers: new Map() };
-  const storyId = storyOf(ctx);
+  const recordedAs = storyOf(ctx);
   return withTransport(ctx, 'agility', async (transport, { projectId, manifest }) => {
+    const storyId = loadRun(ctx.workspace, projectId, recordedAs).replay?.of ?? recordedAs;
     const story = await agility.readStory(transport, manifest, storyId, { withSources: true });
     assertStoryInProject(manifest, story);
-    if (loadRun(ctx.workspace, projectId, storyId).story?.labelsKey !== labelsKey(story)) {
+    if (loadRun(ctx.workspace, projectId, recordedAs).story?.labelsKey !== labelsKey(story)) {
       throw new AutoDevError(ErrorCodes.CONFLICT, `${storyId} was not read yet, or its text has changed since, so a label may now stand for another number. Read it again: autodev agility story ${storyId}`);
     }
     const identifiers = /** @type {Map<string, string>} */ (story.identifiers);
@@ -339,6 +340,7 @@ export const integrationCommands = {
       if (!run.story) {
         throw new AutoDevError(ErrorCodes.GATE_FAILED, `Story ${storyId} has not been read in this workspace yet. Run: autodev agility story ${storyId}`);
       }
+      if (run.replay) return backToReplay(ctx, { run, dir, repo, storyId });
       const url = git.approvedRepoUrl(manifest, repo, ctx.env);
       const clone = await git.ensureClone({ repoPath, url, name: repo.name, dryRun: ctx.dryRun });
       const named = ctx.flags['release-branch'];
@@ -457,6 +459,7 @@ export const integrationCommands = {
       const run = loadRun(ctx.workspace, projectId, storyId);
       const state = run.repos[repo.name];
       if (!state?.featureBranch) throw new AutoDevError(ErrorCodes.GATE_FAILED, 'No story branch prepared. Run: autodev repo prepare');
+      if (run.replay?.comparedAt) throw new AutoDevError(ErrorCodes.CONFLICT, `${storyId} has been compared with what was shipped, so it is closed. A change made now would not be a replay.`);
       const status = await git.inspectRepo(repoPath);
       if (status.currentBranch !== state.featureBranch) {
         throw new AutoDevError(ErrorCodes.GATE_FAILED, `"${repo.name}" is on "${status.currentBranch}", not the story branch "${state.featureBranch}".`);
@@ -677,8 +680,16 @@ export const integrationCommands = {
 
   'pr create': {
     summary: 'Push the story branch and open a pull request. Gated by tests, reviews and the createPR policy.',
-    usage: 'pr create --story <S-01234> --repo <name> [--approval <id>] [--risks "..."] [--dependencies "..."]',
+    usage: 'pr create --story <S-01234> (--repo <name> | --all [--file <texts.json: { "<repo>": { "risks", "dependencies", "title" } }>]) [--approval <id>] [--risks "..."] [--dependencies "..."]',
     run: (ctx) => {
+      if (ctx.flags.all) {
+        if (ctx.flags.repo) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'Give --repo for one repository or --all for every one the story changes, not both.');
+        const project = ctx.project();
+        return createPullRequests(ctx.workspace, {
+          projectId: project.projectId, manifest: project.manifest, projectDir: project.dir, storyId: storyOf(ctx), approvalId: ctx.flags.approval, texts: pullRequestTexts(ctx.flags.file),
+          dryRun: ctx.dryRun, risks: ctx.flags.risks, dependencies: ctx.flags.dependencies, logger: ctx.logger, env: ctx.env,
+        });
+      }
       const { projectId, manifest, dir, repo } = repoOf(ctx);
       return createPullRequest(ctx.workspace, {
         projectId, manifest, projectDir: dir, storyId: storyOf(ctx), repoName: repo.name, approvalId: ctx.flags.approval,
@@ -775,6 +786,26 @@ export const integrationCommands = {
 };
 
 /**
+ * Risks, dependencies and title per repository, from a file.
+ * @param {string | undefined} file
+ * @returns {Record<string, { risks?: string, dependencies?: string, title?: string }>}
+ */
+function pullRequestTexts(file) {
+  if (!file) return {};
+  /** @type {any} */
+  let given;
+  try {
+    given = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8'));
+  } catch (error) {
+    throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, `Could not read the file as JSON: ${/** @type {Error} */ (error).message.split('\n')[0]}`);
+  }
+  const valid = given && typeof given === 'object' && !Array.isArray(given) && Object.values(given).every((texts) => texts && typeof texts === 'object'
+    && Object.entries(texts).every(([key, value]) => ['risks', 'dependencies', 'title'].includes(key) && typeof value === 'string'));
+  if (!valid) throw new AutoDevError(ErrorCodes.INVALID_ARGUMENT, 'The file is { "<repository>": { "risks": "…", "dependencies": "…", "title": "…" } }, each of the three optional.');
+  return given;
+}
+
+/**
  * The story, other than this one, whose unfinished work the clone currently holds.
  * @param {import('../../core/workspace.js').Workspace} workspace
  * @param {string} projectId
@@ -798,6 +829,19 @@ function otherStoryOn(workspace, projectId, storyId, repoName, currentBranch) {
     }
   }
   return null;
+}
+
+/**
+ * A replay's repository is made by "replay start". Here it is only put back on its branch.
+ * @param {import('../main.js').CommandContext} ctx
+ * @param {{ run: Record<string, any>, dir: string, repo: Record<string, any>, storyId: string }} given
+ */
+async function backToReplay(ctx, { run, dir, repo, storyId }) {
+  const state = run.repos[repo.name];
+  const folder = repoPathFor(dir, repo, run);
+  if (!state || !(await git.inspectRepo(folder)).isRepo) throw new AutoDevError(ErrorCodes.GATE_FAILED, `${storyId} is a replay. Its repositories are prepared with: autodev replay start --story ${run.replay.of} --repo ${repo.name}`);
+  if (!ctx.dryRun) await git.switchToExistingBranch({ repoPath: folder, name: repo.name, branch: state.featureBranch });
+  return { repository: repo.name, folder, featureBranch: state.featureBranch, created: false, dryRun: ctx.dryRun };
 }
 
 /**

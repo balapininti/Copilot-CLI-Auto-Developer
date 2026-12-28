@@ -136,10 +136,24 @@ describe('approving in the session', () => {
     assert.match((await run([...argv, '--project', 'orders'], { AUTODEV_SESSION_ID: '', AUTODEV_PROJECT: '' })).error.details.howToApprove, /own terminal/);
   });
 
-  test('reads skip the prompt only when the user opted in', () => {
+  test('reads skip the prompt only when the launcher says so', () => {
     assert.equal(hook(`${CLI} next --story S-01001`).out, null);
     assert.equal(hook(`${CLI} next --story S-01001`, { AUTODEV_ALLOW_READS: '1' }).out.permissionDecision, 'allow');
     assert.equal(hook('git status', { AUTODEV_ALLOW_READS: '1' }).out, null);
+  });
+
+  test('when Copilot is about to ask, only a command that reads is answered for', () => {
+    const at = (/** @type {string} */ command, over = {}) => hook(command, { AUTODEV_ALLOW_READS: '1', ...over }, 'permission-request.mjs');
+    assert.deepEqual(at(`${CLI} next --story S-01001`), { status: 0, out: { behavior: 'allow' } });
+    for (const command of [`${CLI} approvals confirm ${id}`, `${CLI} pr create --story S-1 --all`, `${CLI} next; git status`, 'git status', 'git push']) assert.deepEqual(at(command), { status: 0, out: null }, command);
+    assert.deepEqual(at(`${CLI} next --story S-01001`, { AUTODEV_ALLOW_READS: '' }), { status: 0, out: null });
+    const raw = (/** @type {string} */ input) => spawnSync(process.execPath, [path.join(AUTOMATION_ROOT, 'scripts', 'hooks', 'permission-request.mjs')], { input, encoding: 'utf8', env: { ...env, AUTODEV_ALLOW_READS: '1' } });
+    const command = `${CLI} next --story S-01001`;
+    assert.match(raw(JSON.stringify({ toolName: 'powershell', toolInput: { command } })).stdout, /allow/);
+    for (const input of ['not json', JSON.stringify({ toolName: 'powershell', toolInput: { command, requestSandboxBypass: true } }), JSON.stringify({ toolName: 'powershell', toolArgs: JSON.stringify({ command, requestSandboxBypass: true }) })]) {
+      const result = raw(input);
+      assert.deepEqual([result.status, result.stdout], [0, ''], input);
+    }
   });
 
   test('the end-of-turn hook sends the agent back once per step, and never when the user is awaited', () => {

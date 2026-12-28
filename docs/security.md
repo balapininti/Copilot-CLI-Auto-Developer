@@ -76,7 +76,7 @@ End-to-end scenarios (`projects/<id>/scenarios/`) follow the same model, for a d
 
 `autodev discovery install` installs the hook at user level alongside the agents and skills.
 
-It also asks for approvals (above), allows read-only `autodev` commands without a prompt when the session was started with `-AllowReadCommands`, and counts which skills and agents are started. Two more hooks only inform: `session-start.mjs` names the project and the story last worked on, and `agent-stop.mjs` sends the agent back once when it stops with a step of its own open.
+It also asks for approvals (above), allows read-only `autodev` commands without a prompt unless the session was started with `-AskForReadCommands`, and counts which skills and agents are started. `permission-request.mjs` gives the same answer for the same commands at the moment Copilot is about to ask, which is where Copilot documents that an answer replaces its prompt; for anything else, and on any error, it stays silent and Copilot asks. `notification.mjs` counts permission prompts, without what they were about. Two more hooks only inform: `session-start.mjs` names the project and the story last worked on, and `agent-stop.mjs` sends the agent back once when it stops with a step of its own open.
 
 **When the hook fails.** According to Copilot's documentation, a preToolUse hook that crashes or exits with an error refuses the tool call, but one that runs into its time limit (30 seconds here) lets the call through. So on a machine so slow that Node does not start in time, the hook does not protect. The checks inside the CLI (scope, approvals, gates) do not depend on it.
 

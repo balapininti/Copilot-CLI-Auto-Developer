@@ -42,7 +42,7 @@ A second entry point does not involve Copilot at all: Windows Task Scheduler run
 | `code-reviewer` | Independent review; records the verdict that gates the PR | read, search, execute |
 | `test-validator` | Runs and interprets test stages | read, search, execute |
 
-Capabilities live in skills, not agents, so nothing is duplicated: `project-context`, `agility`, `bitbucket`, `db2`, `java-spring`, `browser-playwright`, `testing`, `code-review`, `splunk`, `dynatrace`, `authentication`, `learning-management`, `incident-correlation`, `root-cause-analysis`, `workflow-handoff`, `e2e-scenarios`, `onboarding`, `plan-review`.
+Capabilities live in skills, not agents, so nothing is duplicated: `project-context`, `agility`, `bitbucket`, `db2`, `java-spring`, `browser-playwright`, `testing`, `code-review`, `splunk`, `dynatrace`, `authentication`, `learning-management`, `incident-correlation`, `root-cause-analysis`, `workflow-handoff`, `e2e-scenarios`, `onboarding`, `plan-review`, `replay`.
 
 ## Workspace
 

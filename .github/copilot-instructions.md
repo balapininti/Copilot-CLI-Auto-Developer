@@ -74,7 +74,7 @@ Run `autodev next --story <S-…>`. It gives the one next step, who does it and 
 
 ## Asking the user
 
-Ask in the session, with the `ask_user` tool where you have it: a few questions at a time, each with the answer you would assume and why. Ask what the ticket, the code and the commands cannot tell you, and nothing they can. An agent started by another agent cannot ask; it reports the question to the agent that started it.
+Ask in the session, with the `ask_user` tool where you have it: everything in one message, numbered, each with the answer you would assume and why, so that the user can answer once. Ask what the ticket, the code and the commands cannot tell you, and nothing they can. An agent started by another agent cannot ask; it reports the question to the agent that started it.
 
 ## When something blocks you
 

@@ -19,7 +19,11 @@ A long session gets worse: old output crowds out what matters now. The state of 
 
 ## Fewer permission prompts
 
-`Start-AutoDev.ps1 -AllowReadCommands` lets `autodev` commands that only read (`next`, `context`, `plan show`, `run show` and similar) run without Copilot asking each time. Everything that writes, and every other program, is still asked about.
+`autodev` commands that only read (`next`, `context`, `plan show`, `run show` and similar) run without Copilot asking each time. Everything that writes, and every other program, is still asked about. To be asked about these too, start with `-AskForReadCommands`. (Earlier versions had this the other way round, with `-AllowReadCommands`; that switch is still accepted.)
+
+A command counts as reading only when it is one plain call of this copy's own `autodev.mjs`, with nothing before, after or inside it. If Copilot still asks each time, its version does not honour the hook's answer; say so in [unsupported.md](unsupported.md).
+
+`autodev autonomy report` counts how many prompts Copilot showed per story ([autonomy.md](autonomy.md)).
 
 Do not start a session with `--allow-all-tools` or `--yolo`. Your approvals are given at a Copilot prompt, and Copilot's documentation does not say whether that prompt still appears then.
 
